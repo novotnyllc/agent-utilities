@@ -40,6 +40,12 @@ Always verify `~/.codex/opencodex-catalog.json` / `~/.codex/models_cache.json` i
 | **Visual screenshot / computer-use inspection** | `codex exec -m gpt-6.1-terra ...` | Specialized for visual understanding when dedicated image diffing is needed. |
 | **High-volume mechanical boilerplate (optional backup)** | `codex exec -m zai/glm-5.4 -c model_reasoning_effort='"high"' ...` | Offloads routine mechanical edits if OpenAI/Anthropic quotas ever tighten; skip for core GPU/WASM/UI craft. |
 
+### Never Steal Desktop Focus with Local Headed Browsers
+
+- On the user's active local workstation, always run Playwright browsers strictly headless (`headless: true`). For Chrome or Chromium launched directly, use `--headless=new`. Never launch headed Chrome or Chromium locally through `headless: false`, `--headed`, a GUI `launchd` browser job, or foreground app activation.
+- Run any headed browser session or GPU browser profiling over SSH on a dedicated remote benchmark host. If one is unavailable, keep local runs headless and leave the headed or GPU profiling pending.
+- Include this rule in every worker brief that calls for browser checks, screenshots, or profiling.
+
 ### Critical Sandbox / Proxy Gotcha for `codex exec`
 If your Codex profile uses a loopback model endpoint and a proxy intercepts loopback traffic, exempt that endpoint from the proxy when permitted by your environment:
 ```bash
