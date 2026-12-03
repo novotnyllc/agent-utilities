@@ -1,6 +1,6 @@
 {
   "name": "agent-utilities",
-  "version": "0.22.2",
+  "version": "0.22.3",
   "description": "The toolbox: self-contained craft skills for any single agent session \u2014 browser automation, clean-room feature rebuilds, CLI design, frontend design, native profiling and performance, 1Password, skill auditing, optional chezmoi reconciliation, Fusion parametric CAD, and attaching printed-mesh panels to stretch garments, plus Codex process recovery and Oracle consultations.",
   "author": {
     "name": "Claire Novotny LLC",
@@ -42,7 +42,8 @@
     "./skills/fusion-parametric-design",
     "./skills/printed-mesh-garments",
     "./skills/cleanup-codex",
-    "./skills/oracle"
+    "./skills/oracle",
+    "./skills/hybrid-swarm-orchestration"
   ],
   "hooks": "./hooks/hooks.json"
 }

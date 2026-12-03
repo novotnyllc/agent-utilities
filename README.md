@@ -5,11 +5,11 @@
 The toolbox: self-contained craft skills for Codex and Claude Code.
 
 Each skill here is useful on its own, carries its own references and scripts,
-and has no coupling to routing, orchestration, or the fleet. Most began as
+and can be loaded independently. Most began as
 adapted copies from `steipete/agent-scripts`; adaptations avoid
 upstream-specific machine names, home paths, vault names, and package paths.
 
-Delivery, orchestration, and review policy live in the sibling
+Shared delivery, orchestration, and review policy live in the sibling
 [`railyard`](https://github.com/novotnyllc/railyard) plugin; fleet
 readiness, machine administration, and UniFi in
 [`roundhouse`](https://github.com/novotnyllc/roundhouse).
@@ -25,6 +25,7 @@ readiness, machine administration, and UniFi in
 | `fleet-chezmoi` | Probe a chezmoi fleet in one read-only batch, fast-path safe pulls and applies through roundhouse sealed plans, and reconcile only the paths that conflict. |
 | `frontend-design` | Build polished, non-generic web interfaces. |
 | `fusion-parametric-design` | Design real parametric CAD in Autodesk Fusion as an expert operator over MCP. |
+| `hybrid-swarm-orchestration` | Coordinate multi-PR waves across Antigravity Swarm, Claude Code, and Codex while managing worker quotas and Mergify. |
 | `instruments-profiling` | Profile macOS and iOS software with Instruments and `xctrace`. |
 | `native-app-performance` | Diagnose native application performance and hotspots. |
 | `onedrive-fileprovider-repair` | Diagnose and safely repair macOS OneDrive File Provider churn. |
