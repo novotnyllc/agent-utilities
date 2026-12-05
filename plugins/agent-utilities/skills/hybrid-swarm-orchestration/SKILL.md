@@ -1,91 +1,133 @@
 ---
 name: hybrid-swarm-orchestration
-description: >
-  Quota-preserving multi-agent orchestration across Antigravity Swarm, Claude Code CLI (claude -p),
-  and Codex CLI (codex exec). Use when coordinating multi-PR waves, conserving Antigravity quota,
-  picking the right model across Claude/Codex/Gemini for UI, prose, WASM/GPU optimization, hardening,
-  or adversarial review, or draining parallel PRs cleanly through Mergify and self-hosted ARC runners.
+description: "Orchestrate Antigravity Swarm, claude -p, codex exec, and ocx: Gemini/Claude/Codex model routing, multi-pool quota balancing, parallel PR waves, and Mergify gates."
 ---
 
 # Hybrid Swarm & CLI Orchestration
 
-Coordinate large multi-PR campaigns while preserving the coordinator's Antigravity quota. Follow the repository's checks and merge policy, and use only the publishing and cleanup authority granted for the task.
+Coordinate parallel multi-PR waves across Antigravity Swarm, Claude Code (`claude -p`), Codex (`codex exec`), and OpenCodex (`ocx`) with quality-first model routing and balanced multi-pool quota usage. Follow the target repository's own checks, merge rules, and cleanup boundaries.
 
-## Core Principle: Coordinator Holds the Map, CLI Workers Burn the Tokens
+## Coordinator vs. Orchestrator Mode
 
-Isolated single-PR workers typically deliver ~90% quality on pass 1: they nail local implementation and unit tests, yet miss cross-PR state interactions, subtle WebKit/Safari styling quirks, benchmark workload drift, or CI/Mergify amplification traps.
-
-Close that last 10% without burning coordinator quota:
-
-1. **Coordinator stays strictly lean and architectural** (`gemini-4-carbon-low` or `gemini-4-carbon-medium` when conserving quota):
-   - Never run multi-step file-reading/editing loops inside Antigravity workers when quota is tight.
-   - Own the whole-repo dependency graph, strict per-worker file boundaries, cross-PR interaction checks, Mergify batching, and milestone updates.
-   - Park passively with `swarm_wait` + `schedule(..., TimerCondition="never")` (6–10 min intervals) instead of polling loops. Using `TimerCondition="never"` prevents stray background/429 system messages from cancelling check timers.
-2. **Thin Swarm wrappers delegate heavy execution in ONE shell call** (`2–3` Antigravity turns max per PR) to **`claude -p`** or **`codex exec`** inside dedicated persistent git worktrees (`~/dev/<repo>-worktrees/<branch>`, never `/tmp`).
-3. **Nothing enters Mergify without an independent `gpt-6.2-astra` adversarial review (`-s read-only`) + `0` unresolved GitHub review threads.**
+- **Multi-agent `/swarm` coordinator:** Run on **regular `Gemini 4 Neon (High)`** — not `Orchestrator (Neon)`. Swarm workers already act as executors, and `High` avoids the routine wakeup overhead of `XHigh`.
+  - Step down to **`Gemini 4 Carbon (Medium)`** only below ~15% quota.
+  - Reserve **`Gemini 4 Carbon (Low)`** strictly for thin CLI-wrapper workers, stall monitors, or `< 5%` emergency drain.
+- **Single-agent (non-Swarm) Antigravity sessions:** Use **`Orchestrator (Neon)`** paired with a `Gemini 4 Carbon (High)`/`(Medium)` executor when one agent plans and performs many direct edits itself.
+- **Keep the coordinator architectural:** Hold the repo dependency graph, disjoint file boundaries, cross-PR checks, and merge batching. Park with `swarm_wait` + `schedule(..., TimerCondition="never")` (6–10 min intervals so stray background/429 notifications do not cancel check timers) instead of polling loops.
+- **Delegate heavy execution in one shell call:** Thin Swarm wrappers spend `2–3` turns max per PR launching `claude -p` or `codex exec` in persistent worktrees outside `/tmp`.
 
 ---
 
-## Model Routing Examples
+## Quality-First Builder Matrix
 
-Always verify `~/.codex/opencodex-catalog.json` / `~/.codex/models_cache.json` if model slugs evolve. **Always pass `-m` explicitly to `codex exec`** because `~/.codex/config.toml` may default to a local LM Studio model.
+Verify `~/.codex/opencodex-catalog.json` or `~/.codex/models_cache.json` if model slugs change. Always pass `-m <slug>` explicitly to `codex exec`.
 
-| Workload | Primary Model & Exact CLI Invocation | Why This Model |
+| Domain / Workload | Primary Model & Invocation | Guardrails & Notes |
 | --- | --- | --- |
-| **Hard engineering, WASM/GPU/shader optimization, code hardening, subtle physics math, 3-Mac profiling** | `codex exec -m gpt-6.2-astra -c model_reasoning_effort='"high"' --full-auto -C <worktree> "<prompt>"` | Flagship deep-reasoning model for complex coding, performance, and systems invariants (`xhigh` available for hardest root-cause hunts). |
-| **Independent adversarial PR review & whole-engine correctness audits** | `codex exec -m gpt-6.2-astra -c model_reasoning_effort='"high"' -s read-only -C <worktree> "<prompt>"` | Catches cross-file regressions, perf p95 regressions, physics formula slips, and missing edge cases before merge. |
-| **Frontend UI, Impeccable CSS/SVG craft, multi-tab UX, Playwright visual polish** | `claude -p --model claude-opus-5-5 --effort high "<prompt>"` | Strongest layout taste, accessibility/focus-restore craft, and multi-file UI integration. Require Desktop + Mobile WebKit/Chromium PNG inspection inside the prompt. |
-| **Technical docs, Field Guides, `README`s, `ce-noslop` scientific/product prose** | `claude -p --model claude-fable-5-2 "<prompt>"` | Clearest narrative structure and plain, confident non-slop prose. Always pair with a `gpt-6.2-astra` technical/perf check if interactive JS (`guide.js`) is touched. |
-| **Fast well-scoped coding: rebases, conflict resolution, test parity fixes, consumer vendoring, release scripts** | `codex exec -m gpt-6.2-sol -c model_reasoning_effort='"high"' --full-auto -C <worktree> "<prompt>"` | Fast everyday workhorse; ideal for crisp, bounded diffs. |
-| **Visual screenshot / computer-use inspection** | `codex exec -m gpt-6.1-terra ...` | Specialized for visual understanding when dedicated image diffing is needed. |
-| **High-volume mechanical boilerplate (optional backup)** | `codex exec -m zai/glm-5.4 -c model_reasoning_effort='"high"' ...` | Offloads routine mechanical edits if OpenAI/Anthropic quotas ever tighten; skip for core GPU/WASM/UI craft. |
+| **Core product, full-stack, simulation/rendering/runtime, architecture & complex debugging** | **`Gemini 4 Neon (High)`** (`Neon (XHigh)` or `Hydrogen (XHigh)` for novel math/GPU/concurrency root causes) | Primary builder for whole-repo invariants balancing product feel, correctness, and performance. |
+| **Frontend UI, design systems, CSS/SVG craft, accessibility & visual polish** | **`Claude Opus 5.5 (High)`** via Antigravity, `claude -p --model claude-opus-5-5 --effort high`, or `codex exec -m anthropic/claude-opus-5-5` (`Claude Sonnet 5.5 (High)` for small scoped tweaks) | Require headless Desktop + Mobile Chromium & WebKit PNG inspection (touch targets `>= 44px`, contrast, focus restore, browser form-control resets). |
+| **Compiler/AST tooling, build/bundler transforms, strict systems/WASM/hardening & adversarial review** | **`gpt-6.2-astra`** via `codex exec -m gpt-6.2-astra -c model_reasoning_effort='"high"'` (`xhigh` for deep hunts; `-s read-only` for pre-merge review gates) | Flagship for strict invariants and independent review. **Never** make `gpt-6.2-astra` sole lead on open-ended art direction or UX feel without a UX/product partner (`Gemini 4 Neon` or `Claude Opus 5.5`). |
+| **Technical writing, guides, docs & editorial prose (`ce-noslop`)** | **`Claude Fable 5.2`** via `claude -p --model claude-fable-5-2` or `codex exec -m anthropic/claude-fable-5-2` | Strictly for prose and documentation. **Never** assign performance-sensitive JS or interactive runtime logic to `Fable`; pair `Gemini 4 Neon (High)` or `gpt-6.2-astra` for code. |
+| **Mechanical plumbing only** (rebases, lockfile/vendor bumps, CI/infra scripts, file moves, bounded conflict resolution) | **`gpt-6.2-sol`** (`-c model_reasoning_effort='"high"'`) or **`Gemini 4 Carbon (Medium)`** | **Forbidden** for nuanced feature design, UI craft, shaders, or physics/simulation work. |
+| **Visual screenshot diffing & GUI / computer use** | **`gpt-6.1-terra`** (`high`) via `codex exec` (or `Claude Opus 5.5` inline multimodal review) | Use for rendered UI/viewport diffing and visual regression inspection. |
+| **High-volume mechanical relief valve (optional)** | **`zai/glm-5.4`** (`high`) via `codex exec` | Repetitive mechanical sweeps only when primary pools tighten; never for core engineering or UI craft. |
+
+### 3D Modeling & Parametric CAD (Provisional Routing + Calibration)
+
+Empirical head-to-head CAD benchmarks across these models are not yet established. Treat CAD routing as **provisional** and calibrate it with real project data:
+
+- **Provisional split:**
+  - **`Gemini 4 Neon (High)`** or **`gpt-6.2-astra` (`high`)** — parametric constraint/tolerance math, clearances, interference checks, and CAD/MCP scripting (Autodesk Fusion, OpenSCAD, enclosures, assemblies).
+  - **`Claude Opus 5.5 (High)`** — industrial-design aesthetics, ergonomics, and visual proportion critique.
+  - **`gpt-6.1-terra` (`high`)** — inspecting rendered orthographic and isometric viewport screenshots.
+- **Calibration loop:** Across the first 2–3 real CAD projects, track sketch/constraint-solver failure rates, parametric timeline cleanliness, and physical fit accuracy, then promote empirically verified winners into the main table above.
+
+---
+
+## Multi-Pool Quota Visibility & Balancing
+
+### 1. Check OpenCodex (`ocx`) as Pooled Quota Source of Truth
+
+Before routing a wave, inspect pooled Codex, Anthropic, and other provider accounts through `ocx`:
+
+```bash
+ocx status                       # proxy health, routing mode, OAuth reauth warnings
+ocx provider quota               # live 5h/weekly/monthly utilization across all providers
+ocx provider resets              # recently detected quota resets
+ocx account list                 # all pooled accounts (or filter: openai | anthropic)
+ocx account refresh <provider>   # force-refresh stale provider quota reports
+ocx usage --range today          # token usage breakdown (--provider <name> optional)
+```
+
+### 2. Balance Claude Across All Three Active Lanes
+
+Check `ocx provider quota`, `swarm(action="models")`, and `claude auth status` before launching Claude-heavy waves so subscriptions drain evenly instead of exhausting one lane while others sit idle:
+
+1. **Direct Claude inside Antigravity:** Use when Antigravity's third-party Claude bucket is healthy. *Stale-metadata trap:* after a `429 RESOURCE_EXHAUSTED`, `swarm(action="models")` can still display `"100%"` for `claude-*` models. Tell Swarm workers **never** to self-switch to `claude-*` inside Antigravity after a 429 — keep wrappers on `Gemini 4 Carbon (Low)` and shell out to CLI lanes. Kill idle `mentions_only=false` workers without open PRs so broadcasts do not wake them into 429 loops.
+2. **Direct `claude -p` CLI:** Draws from the primary `claude.ai` subscription (`claude auth status`).
+3. **OpenCodex-pooled Claude:** `codex exec -m anthropic/claude-opus-5-5`, `anthropic/claude-fable-5-2`, or `cursor/claude-opus-5-5`, drawing from separate `ocx`-managed pools.
+
+### 3. `codex exec` & `ocx` Invocation Hygiene
+
+- **Always pass `-m <slug>` explicitly** to `codex exec`; never rely on `~/.codex/config.toml`'s default model.
+- **Bypass sandbox proxies for local `ocx` loopback:** Sandboxed shells that inject `HTTP_PROXY`/`HTTPS_PROXY` can break loopback calls to the local `ocx` proxy (e.g., `Direct IP access is not allowed`). When permitted by your environment, prefix both `codex exec` and `ocx` quota/account commands:
+
+```bash
+env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+  NO_PROXY=127.0.0.1,localhost codex exec -m <slug> ...
+```
+
+### 4. Three Quality-Preserving Quota Bands
+
+Never degrade code quality early to save tokens; step down only at clear thresholds:
+
+| Band (Remaining) | Routing Policy |
+| --- | --- |
+| **`100% → 30%` (Normal)** | Full quality-first matrix: `Gemini 4 Neon (High)` coordinator & primary builder, `Claude Opus 5.5 (High)` UI/design, `gpt-6.2-astra (high)` systems/review, balanced across Antigravity, `claude -p`, and `ocx` pools. |
+| **`30% → 10%` (Paced)** | Keep flagship models on core engineering, UI craft, and adversarial review. Run thin `Gemini 4 Carbon (Low)` Swarm wrappers shelling out to whichever CLI pool has the most headroom in `ocx provider quota`. Step coordinator to `Gemini 4 Carbon (Medium)` below ~15%. Pause non-critical speculative work. |
+| **`< 10%` (Emergency Drain)** | Stop launching new feature waves. Finish in-flight reviews, resolve threads, and drain the merge queue only. Drop coordinator to `Gemini 4 Carbon (Low)` below ~5% and route remaining diffs strictly to healthy external CLI pools. |
+
+---
+
+## Generalized Operational Guardrails
+
+### Cross-Family Review Gate
+
+Never merge non-trivial work reviewed only by the same model family that built it:
+- **`Claude` builds** → `gpt-6.2-astra` (`-s read-only`) performs the adversarial engineering/correctness review.
+- **`Codex` builds UX or visual work** → `Claude Opus 5.5` or `gpt-6.1-terra` critiques layout, ergonomics, and rendered screenshots.
+- **`Claude Fable` prose touching interactive code** → `Gemini 4 Neon (High)` or `gpt-6.2-astra` reviews the code path.
+
+### Strict File Boundaries & Persistent Worktrees
+
+- Assign every parallel worker exact **owned paths** and **forbidden paths** in its brief.
+- Sequence shared-spine refactors (central config, global schemas, build-pipeline transforms) **after** feature PRs merge so you rebase once instead of N times.
+- Place worktrees and durable evidence outside `/tmp` (which reboots wipe) — e.g., `~/dev/<repo>-worktrees/<branch>` or `<repo>.worktrees/<branch>`.
 
 ### Never Steal Desktop Focus with Local Headed Browsers
 
-- On the user's active local workstation, always run Playwright browsers strictly headless (`headless: true`). For Chrome or Chromium launched directly, use `--headless=new`. Never launch headed Chrome or Chromium locally through `headless: false`, `--headed`, a GUI `launchd` browser job, or foreground app activation.
-- Run any headed browser session or GPU browser profiling over SSH on a dedicated remote benchmark host. If one is unavailable, keep local runs headless and leave the headed or GPU profiling pending.
-- Include this rule in every worker brief that calls for browser checks, screenshots, or profiling.
+- On the user's active local workstation, keep Playwright strictly headless (`headless: true`) and direct Chrome/Chromium invocations on `--headless=new`. Never launch headed browsers locally via `headless: false`, `--headed`, GUI `launchd` jobs, or foreground app activation.
+- Run headed browser sessions or GPU browser profiling over SSH on a dedicated remote test host; if unavailable, keep local runs headless and record headed/GPU checks as pending.
+- Include this rule in every worker brief that involves browser tests, screenshots, or profiling.
 
-### Critical Sandbox / Proxy Gotcha for `codex exec`
-If your Codex profile uses a loopback model endpoint and a proxy intercepts loopback traffic, exempt that endpoint from the proxy when permitted by your environment:
-```bash
-NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" codex exec -m <model> ...
-```
-Use your configured provider and permission policy for `claude -p`.
+### Single-Shot Worker Briefs
 
-### Antigravity Quota Trap to Avoid
-When Antigravity's third-party (`claude-*`) bucket hits `429 RESOURCE_EXHAUSTED`, `swarm(action="models")` can still display `"100%"` for `claude-*` models. Tell all Swarm workers **never** to self-switch to `claude-*` inside Antigravity when third-party quota is exhausted — keep Swarm wrappers on `gemini-4-carbon-low` and shell out to `claude -p` instead. Kill idle `mentions_only=false` workers that no longer own open PRs so board broadcasts don't wake them into 429 crash notifications.
+Each CLI worker invocation (`WaitMsBeforeAsync=5000`, `NotificationTimeoutSeconds=900–1200`) should instruct the worker to:
+1. Read repo `AGENTS.md` / design docs and live base-branch integration points first.
+2. Implement strictly within owned file boundaries.
+3. Run required checks (typecheck, targeted + burned-in unit/E2E tests, production build gates, and headless Desktop + Mobile Chromium & WebKit screenshots for UI work).
+4. Commit cleanly, push, open the PR with `do-not-merge` (without adding extra CI-trigger labels if the merge queue runs the full suite), and request automated review (e.g., `@codex review`).
 
----
+### Merge-Queue & Runner Hygiene (Mergify / Self-Hosted Runners)
 
-## Parallel Wave Execution Pattern
+- **Two-layer pre-queue gate:** Require `0` unresolved GitHub review threads (check GraphQL `reviewThreads`, fix valid findings, reply with evidence, resolve) **and** an independent `gpt-6.2-astra -s read-only` cross-PR sign-off.
+- **Prevent `labeled` CI storms:** If workflows trigger on `pull_request: types: [labeled]` (e.g., a `ci` label), **remove that trigger label before removing `do-not-merge`** so Mergify's `queued`/`dequeued` label changes do not spawn duplicate branch runs ahead of the queue.
+- **Force-cancel orphaned queue runs:** When a speculative batch resets or bisects, inspect `gh run list` for lingering `queued` runs on closed merge-queue branches and clear them with `gh api -X POST repos/<owner>/<repo>/actions/runs/<id>/force-cancel` (`gh run cancel` can leave unstarted matrix jobs queued).
+- **Batch disjoint approved PRs & respect host capacity:** Remove `do-not-merge` together on 3–7 file-disjoint approved PRs inside `batch_max_wait_time`. Size self-hosted/WSL2 runner concurrency to leave host memory/commit headroom.
+- **Clean up after merge:** Retire completed workers and remove clean, task-owned worktrees with `git worktree remove`. Preserve any unrelated edits and only destroy disposable task-owned local databases when authorized.
 
-### 1. Partition by Strict File Disjointness First
-- Before launching parallel workers, list the exact owned paths and **explicitly forbidden paths** in every brief.
-- Never put worktrees or durable evidence in `/tmp` (macOS reboots wipe `/tmp`). Use `~/dev/<repo>-worktrees/<branch>` and `~/dev/<repo>-evidence/<topic>`.
-- Sequence shared-spine PRs (e.g. `config.ts` / `settingsRuntime.ts` provenance stripping or global AST mangling) **after** feature PRs merge so you rebase once instead of N times.
+### End-of-Wave Whole-System Audit & Hardware Regression
 
-### 2. Self-Contained Single-Shot CLI Prompts
-Each thin worker runs **one** background `claude -p` or `codex exec` call (`WaitMsBeforeAsync=5000`, `NotificationTimeoutSeconds=900–1200`) whose prompt requires:
-1. Reading repo `AGENTS.md` / `DESIGN.md` and live `origin/main` integration points first.
-2. Implementing the change within strict file boundaries.
-3. Running `typecheck`, targeted + burned-in (`5×`) unit/E2E tests, production build gates (`check-dist` / `check-engine-dist`), and — for UI changes — Desktop + Mobile **Chromium & WebKit** screenshots (`blurCount === 0`, touch targets `>= 44px`, contrast, WebKit `-webkit-appearance: none` button resets).
-4. Committing cleanly, pushing, opening the PR with label `do-not-merge` (**without** adding `ci` if Mergify runs the full batch suite), and commenting `@codex review`.
-
-### 3. Two-Layer Review Gate Before Queueing
-1. **GitHub `@codex review` + threads:** Poll/check `reviewThreads` via GraphQL; fix every valid P1/P2, reply with evidence, and resolve (`0` unresolved threads).
-2. **Independent `gpt-6.2-astra` (`-s read-only`) reviewer:** Cross-checks cross-PR interactions (e.g., whether a new UI preset altered a perf-journey baseline, whether an interactive doc slider blocks the main thread on `input`, or whether WASM startup order races cached JS state).
-
-### 4. Mergify & Self-Hosted ARC Queue Discipline
-- **Prevent `labeled` CI storms:** If `.github/workflows/tests.yml` triggers on `pull_request: types: [labeled]`, **remove the `ci` label before removing `do-not-merge`**. Otherwise Mergify adding `queued` / `dequeued` spawns 5 duplicate PR-branch jobs per PR right in front of Mergify's own batch run.
-- **Force-cancel orphaned runs from closed Mergify draft PRs:** When a speculative batch resets or bisects, check `gh run list` for lingering `queued` runs on closed `mergify/merge-queue/*` branches; `gh run cancel` can leave unstarted matrix runs queued, whereas `gh api -X POST repos/<org>/<repo>/actions/runs/<id>/force-cancel` clears the runner FIFO immediately.
-- **Batch strictly file-disjoint approved PRs together:** Unlabel `do-not-merge` on 3–7 file-disjoint `[APPROVED]` PRs within Mergify's `batch_max_wait_time` window so one queue run lands the whole group at once.
-- **Respect runner host capacity:** On Windows hosts using WSL2, size ARC `maxRunners` to leave commit headroom for the host and other workloads.
-- **Clean up after merge:** Retire workers whose assignments are complete. Remove clean, task-owned worktrees with `git worktree remove`. Preserve any remaining edits, and destroy local database state only if it belongs to a disposable task environment and cleanup is authorized.
-
-### 5. Defer Whole-System Heavy Audits Once to the End of the Wave
-Instead of re-running expensive multi-Mac hardware profiling after every intermediate PR during high churn:
-1. Enforce fast deterministic contracts + `perf-user-suite --gate` on individual PRs.
-2. Once **all** wave + UI + hardening PRs have merged to `main`, run **two final whole-engine passes** via `gpt-6.2-astra`:
-   - **Pass 1:** Whole-system cross-feature correctness audit across all newly combined features.
-   - **Pass 2:** Full multi-device hardware profiling & regression verification against baseline, then tag/release and vendor downstream.
+During active multi-PR churn, enforce fast deterministic checks and perf gates on individual PRs. Once the full wave lands on the base branch, run **two final whole-system passes** via `gpt-6.2-astra` (`-s read-only`):
+1. **Pass 1 — Whole-system correctness audit:** Check cross-feature state interactions, shared invariants, and end-to-end regressions across all newly combined PRs.
+2. **Pass 2 — Multi-device / hardware regression verification:** Profile against baseline on target hardware before tagging, publishing, or vendoring downstream.
