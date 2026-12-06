@@ -139,8 +139,11 @@ Never merge non-trivial work reviewed only by the same model family that built i
 
 ### Native GUI Automation & Computer Use (`cua-driver`)
 
-- Always use **`cua-driver`** (CLI `cua-driver` or the `cua-driver` MCP server, following the `cua-driver` skill) for native GUI / computer-use automation on macOS, Windows, or Linux rather than ad-hoc AppleScript, `cliclick`, `xdotool`, or screenshot-click scripts.
-- Before driving a GUI on any local or remote machine, preflight availability (`cua-driver --version` / `cua-driver doctor` or MCP `health_report`). If `cua-driver` is missing or its OS permissions (e.g., macOS Accessibility / Screen Recording) are not granted on that host, prompt the user and install/configure it (with explicit authorization) per the `cua-driver` skill instead of falling back to brittle workarounds.
+- Always use **`cua-driver`** (CLI `cua-driver` or the `cua-driver` MCP server — follow the `cua-driver` skill when installed, or call MCP `get_guide({topic:"overview"})`) for native GUI / computer-use automation on macOS, Windows, or Linux rather than ad-hoc AppleScript, `cliclick`, `xdotool`, or screenshot-click scripts.
+- Before driving a GUI on any local or remote machine, preflight availability (`cua-driver --version`, `cua-driver status`, `cua-driver doctor`, `cua-driver permissions status`, or MCP `health_report`).
+- If `cua-driver` is missing or its OS permissions (e.g., macOS Accessibility / Screen Recording) are not granted on that host, stop and prompt the user instead of falling back to brittle workarounds. Only after explicit user authorization, install or configure it using the official `cua-driver` flow (`https://cua.ai/docs/cua-driver`):
+  - **Install or update:** follow the platform installer at `https://cua.ai/docs/cua-driver` (on macOS/Linux, `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"`, or `cua-driver update --apply` when updating), then optionally install the skill pack with `cua-driver skills install`.
+  - **Permissions (macOS):** inspect with `cua-driver permissions status`, have the user grant Accessibility and Screen Recording (`cua-driver permissions grant` or System Settings → Privacy & Security), and re-verify with `cua-driver doctor` before acting.
 - Include this rule in every worker brief that involves native GUI or computer-use automation.
 
 ### Single-Shot Worker Briefs
