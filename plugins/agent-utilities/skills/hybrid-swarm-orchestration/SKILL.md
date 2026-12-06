@@ -20,17 +20,32 @@ Coordinate parallel multi-PR waves across Antigravity Swarm, Claude Code (`claud
 
 ## Quality-First Builder Matrix
 
-Verify `~/.codex/opencodex-catalog.json` or `~/.codex/models_cache.json` if model slugs change. Always pass `-m <slug>` explicitly to `codex exec`.
+Verify `~/.codex/opencodex-catalog.json` or `~/.codex/models_cache.json` if model slugs change. Always pass `-m <slug>` explicitly to `codex exec`. **Hard rule: never route to `6.1`-generation models** — use current `6.2`, `Neon`, `Opus 5.5`, `Mythos 5.2`, or `Fable 5.2` models instead.
 
 | Domain / Workload | Primary Model & Invocation | Guardrails & Notes |
 | --- | --- | --- |
 | **Core product, full-stack, simulation/rendering/runtime, architecture & complex debugging** | **`Gemini 4 Neon (High)`** (`Neon (XHigh)` or `Hydrogen (XHigh)` for novel math/GPU/concurrency root causes) | Primary builder for whole-repo invariants balancing product feel, correctness, and performance. |
 | **Frontend UI, design systems, CSS/SVG craft, accessibility & visual polish** | **`Claude Opus 5.5 (High)`** via Antigravity, `claude -p --model claude-opus-5-5 --effort high`, or `codex exec -m anthropic/claude-opus-5-5` (`Claude Sonnet 5.5 (High)` for small scoped tweaks) | Require headless Desktop + Mobile Chromium & WebKit PNG inspection (touch targets `>= 44px`, contrast, focus restore, browser form-control resets). |
 | **Compiler/AST tooling, build/bundler transforms, strict systems/WASM/hardening & adversarial review** | **`gpt-6.2-astra`** via `codex exec -m gpt-6.2-astra -c model_reasoning_effort='"high"'` (`xhigh` for deep hunts; `-s read-only` for pre-merge review gates) | Flagship for strict invariants and independent review. **Never** make `gpt-6.2-astra` sole lead on open-ended art direction or UX feel without a UX/product partner (`Gemini 4 Neon` or `Claude Opus 5.5`). |
+| **Defensive cybersecurity, threat modeling, auth/RLS/CSP/XSS & secret-boundary audits** | **`Claude Mythos 5.2`** (`claude -p --model claude-mythos-5-2 --effort high` or `codex exec -m anthropic/claude-mythos-5-2`) paired with **`Daybreak Blue`** (`codex exec -m gpt-daybreak-blue-latest -c model_reasoning_effort='"high"'`, or `'xhigh'`) | `Claude Mythos 5.2` carries cyber-defense access as primary security specialist. `Daybreak Blue` is scoped to `gpt-6-sol` with cyber-defense flags: use it **only** for blue-team scanning, vulnerability verification, and security cross-family review (never general feature work), and **always** override its `low` default effort with `high`/`xhigh`. |
 | **Technical writing, guides, docs & editorial prose (`ce-noslop`)** | **`Claude Fable 5.2`** via `claude -p --model claude-fable-5-2` or `codex exec -m anthropic/claude-fable-5-2` | Strictly for prose and documentation. **Never** assign performance-sensitive JS or interactive runtime logic to `Fable`; pair `Gemini 4 Neon (High)` or `gpt-6.2-astra` for code. |
-| **Mechanical plumbing only** (rebases, lockfile/vendor bumps, CI/infra scripts, file moves, bounded conflict resolution) | **`gpt-6.2-sol`** (`-c model_reasoning_effort='"high"'`) or **`Gemini 4 Carbon (Medium)`** | **Forbidden** for nuanced feature design, UI craft, shaders, or physics/simulation work. |
-| **Visual screenshot diffing & GUI / computer use** | **`gpt-6.1-terra`** (`high`) via `codex exec` (or `Claude Opus 5.5` inline multimodal review) | Use for rendered UI/viewport diffing and visual regression inspection. |
-| **High-volume mechanical relief valve (optional)** | **`zai/glm-5.4`** (`high`) via `codex exec` | Repetitive mechanical sweeps only when primary pools tighten; never for core engineering or UI craft. |
+| **Visual screenshot & rendered-viewport inspection** | **`Claude Opus 5.5 (High)`**, **`Gemini 4 Neon (High)`**, or **`gpt-6.2-astra` (`high`)** multimodal directly | Inspect rendered UI and CAD orthographic/isometric screenshots natively without legacy vision models. |
+| **Mechanical plumbing only** (rebases, lockfile/vendor bumps, CI/infra scripts, file moves, bounded conflict resolution) | **`gpt-6.2-sol`** (`-c model_reasoning_effort='"high"'`) or **`Gemini 4 Carbon (Medium)`** | **Forbidden** for nuanced feature design, UI craft, shaders, physics/simulation, or reverse engineering. |
+| **High-volume mechanical relief valve (optional)** | **`zai/glm-5.4`** (`high`) via `codex exec` | Repetitive mechanical sweeps only when primary pools tighten; never for core engineering, UI craft, or security. |
+
+### Reverse Engineering & Clean-Room Reconstruction
+
+Route by stage when running binary analysis, protocol recovery, or clean-room rebuilds (e.g., `reverse-engineer-anything` and `clean-room-rebuild` workflows):
+
+1. **Static binary, decompilation, IDA MCP, protocol & obfuscated bundle analysis:**
+   - **`gpt-6.2-astra` (`high` / `xhigh`)** + **`Claude Mythos 5.2` (`high`)** — flagship pair for decompiled native/managed/WASM/bytecode analysis, IDA MCP struct/xref/calling-convention recovery, obfuscated JS/Electron unpacking, and exact wire-protocol/state-machine reconstruction (`Mythos 5.2` brings cyber-defense capabilities; `gpt-6.2-astra` excels at bit-exact structures and control-flow invariants).
+   - **`Daybreak Blue` (`gpt-daybreak-blue-latest`, `high` / `xhigh`)** — focused defensive cybersecurity, attack-surface, and IPC/entitlement-boundary analysis on shipped artifacts as a complementary cross-family check alongside `Mythos 5.2` (within its `gpt-6-sol` + cyber-flag scope).
+2. **Large-artifact synthesis & multi-trace correlation:**
+   - **`Gemini 4 Neon (High)` / `(XHigh)`** — best for holding large decompiled dumps, runtime traces, packet captures, and multi-binary IPC graphs together to synthesize an end-to-end architecture or behavior-only specification.
+3. **Clean-room rebuild (two-phase isolation):**
+   - **Phase 1 (Investigation — artifact-aware):** `gpt-6.2-astra`, `Claude Mythos 5.2`, or `Gemini 4 Neon (High)` authors a clean **behavior-only specification** with zero copied symbols or decompiled code.
+   - **Phase 2 (Fresh rebuild — spec-only):** Route by target domain using the standard Builder Matrix (`Gemini 4 Neon (High)` for core engine/systems, `Claude Opus 5.5 (High)` for UI, `gpt-6.2-astra` for mutation-tested verification and protocol parity).
+4. **Hard exclusions for RE:** Never use `6.1`-generation models, `gpt-6.2-sol`, `Claude Fable 5.2`, or `Gemini 4 Carbon` for binary, decompilation, or protocol reverse engineering.
 
 ### 3D Modeling & Parametric CAD (Provisional Routing + Calibration)
 
@@ -39,7 +54,7 @@ Empirical head-to-head CAD benchmarks across these models are not yet establishe
 - **Provisional split:**
   - **`Gemini 4 Neon (High)`** or **`gpt-6.2-astra` (`high`)** — parametric constraint/tolerance math, clearances, interference checks, and CAD/MCP scripting (Autodesk Fusion, OpenSCAD, enclosures, assemblies).
   - **`Claude Opus 5.5 (High)`** — industrial-design aesthetics, ergonomics, and visual proportion critique.
-  - **`gpt-6.1-terra` (`high`)** — inspecting rendered orthographic and isometric viewport screenshots.
+  - **`Claude Opus 5.5 (High)`**, **`Gemini 4 Neon (High)`**, or **`gpt-6.2-astra` (`high`)** multimodal — inspecting rendered orthographic and isometric viewport screenshots.
 - **Calibration loop:** Across the first 2–3 real CAD projects, track sketch/constraint-solver failure rates, parametric timeline cleanliness, and physical fit accuracy, then promote empirically verified winners into the main table above.
 
 ---
@@ -65,7 +80,7 @@ Check `ocx provider quota`, `swarm(action="models")`, and `claude auth status` b
 
 1. **Direct Claude inside Antigravity:** Use when Antigravity's third-party Claude bucket is healthy. *Stale-metadata trap:* after a `429 RESOURCE_EXHAUSTED`, `swarm(action="models")` can still display `"100%"` for `claude-*` models. Tell Swarm workers **never** to self-switch to `claude-*` inside Antigravity after a 429 — keep wrappers on `Gemini 4 Carbon (Low)` and shell out to CLI lanes. Kill idle `mentions_only=false` workers without open PRs so broadcasts do not wake them into 429 loops.
 2. **Direct `claude -p` CLI:** Draws from the primary `claude.ai` subscription (`claude auth status`).
-3. **OpenCodex-pooled Claude:** `codex exec -m anthropic/claude-opus-5-5`, `anthropic/claude-fable-5-2`, or `cursor/claude-opus-5-5`, drawing from separate `ocx`-managed pools.
+3. **OpenCodex-pooled Claude:** `codex exec -m anthropic/claude-opus-5-5`, `anthropic/claude-mythos-5-2`, `anthropic/claude-fable-5-2`, or `cursor/claude-opus-5-5`, drawing from separate `ocx`-managed pools.
 
 ### 3. `codex exec` & `ocx` Invocation Hygiene
 
@@ -83,8 +98,8 @@ Never degrade code quality early to save tokens; step down only at clear thresho
 
 | Band (Remaining) | Routing Policy |
 | --- | --- |
-| **`100% → 30%` (Normal)** | Full quality-first matrix: `Gemini 4 Neon (High)` coordinator & primary builder, `Claude Opus 5.5 (High)` UI/design, `gpt-6.2-astra (high)` systems/review, balanced across Antigravity, `claude -p`, and `ocx` pools. |
-| **`30% → 10%` (Paced)** | Keep flagship models on core engineering, UI craft, and adversarial review. Run thin `Gemini 4 Carbon (Low)` Swarm wrappers shelling out to whichever CLI pool has the most headroom in `ocx provider quota`. Step coordinator to `Gemini 4 Carbon (Medium)` below ~15%. Pause non-critical speculative work. |
+| **`100% → 30%` (Normal)** | Full quality-first matrix: `Gemini 4 Neon (High)` coordinator & primary builder, `Claude Opus 5.5 (High)` UI/design, `gpt-6.2-astra (high)` systems/review, `Claude Mythos 5.2` + `Daybreak Blue` security audits, balanced across Antigravity, `claude -p`, and `ocx` pools. |
+| **`30% → 10%` (Paced)** | Keep flagship models on core engineering, UI craft, security, and adversarial review. Run thin `Gemini 4 Carbon (Low)` Swarm wrappers shelling out to whichever CLI pool has the most headroom in `ocx provider quota`. Step coordinator to `Gemini 4 Carbon (Medium)` below ~15%. Pause non-critical speculative work. |
 | **`< 10%` (Emergency Drain)** | Stop launching new feature waves. Finish in-flight reviews, resolve threads, and drain the merge queue only. Drop coordinator to `Gemini 4 Carbon (Low)` below ~5% and route remaining diffs strictly to healthy external CLI pools. |
 
 ---
@@ -95,8 +110,9 @@ Never degrade code quality early to save tokens; step down only at clear thresho
 
 Never merge non-trivial work reviewed only by the same model family that built it:
 - **`Claude` builds** → `gpt-6.2-astra` (`-s read-only`) performs the adversarial engineering/correctness review.
-- **`Codex` builds UX or visual work** → `Claude Opus 5.5` or `gpt-6.1-terra` critiques layout, ergonomics, and rendered screenshots.
+- **`Codex` builds UX or visual work** → `Claude Opus 5.5 (High)` or `Gemini 4 Neon (High)` critiques layout, ergonomics, and rendered screenshots.
 - **`Claude Fable` prose touching interactive code** → `Gemini 4 Neon (High)` or `gpt-6.2-astra` reviews the code path.
+- **Security-sensitive boundaries** → cross-check `Claude Mythos 5.2` with `Daybreak Blue` (`gpt-daybreak-blue-latest`, `high`/`xhigh`) or `gpt-6.2-astra`.
 
 ### Strict File Boundaries & Persistent Worktrees
 
