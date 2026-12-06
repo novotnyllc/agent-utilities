@@ -22,7 +22,7 @@ Resolve live slugs at session start before launching workers:
   - Step down to latest **`Carbon` (`Medium`)** only below ~15% quota.
   - Reserve latest **`Carbon` (`Low`)** strictly for thin CLI-wrapper workers, stall monitors, or `< 5%` emergency drain.
 - **Single-agent (non-Swarm) Antigravity sessions:** Use **`Orchestrator (Neon)`** paired with a latest **`Carbon` (`High`/`Medium`)** executor when one agent plans and performs many direct edits itself.
-- **Keep the coordinator architectural:** Hold the repo dependency graph, disjoint file boundaries, cross-PR checks, and merge batching. Park with `swarm_wait` + `schedule(..., TimerCondition="never")` (6–10 min intervals so stray background/429 notifications do not cancel check timers) instead of polling loops.
+- **Keep the coordinator architectural:** Hold the repo dependency graph, disjoint file boundaries, cross-PR checks, and merge batching. Park with `swarm_wait` + `schedule(..., TimerCondition="never")` (6–15 min intervals depending on CI/build length so stray background/429 notifications do not cancel check timers) instead of polling loops.
 - **Delegate heavy execution in one shell call:** Thin Swarm wrappers spend `2–3` turns max per PR launching `claude -p` or `codex exec` in persistent worktrees outside `/tmp`.
 
 ---
@@ -94,6 +94,7 @@ Check `ocx provider quota --refresh`, `swarm(action="models", all=True)`, and `c
 
 ### 3. `codex exec` & `ocx` Invocation Hygiene
 
+- **Standardize all local Codex calls on `codex exec` (never use the `codex review` CLI subcommand):** For local code reviews and security audits, always run `codex exec -s read-only -m <resolved-latest-slug> -c model_reasoning_effort='"high"' -C <worktree> "<consistent review prompt>"`. One uniform interface preserves explicit `-m`, `-C`, `-s read-only`, and `--cyber-access-program` support and enforces a consistent repo-aware review rubric (invariants, cross-PR interactions, perf/security gates, evidence) instead of `codex review`'s generic wrapper. *(Note: commenting `@codex review` on a GitHub PR invokes the hosted GitHub App reviewer, which is separate from the local `codex review` CLI subcommand.)*
 - **Always pass `-m <resolved-latest-slug>` explicitly** to `codex exec`; never rely on `~/.codex/config.toml`'s default model.
 - **Keep local `ocx` loopback out of sandbox proxies:** First try appending loopback to `NO_PROXY` (`NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost"`) so external proxy settings stay intact for child commands. If a sandboxed shell's proxy still rejects loopback calls (e.g., `Direct IP access is not allowed`), scope proxy unsetting strictly to the `ocx` or `codex exec` invocation when permitted by your environment:
 
@@ -157,3 +158,19 @@ Each CLI worker invocation (`WaitMsBeforeAsync=5000`, `NotificationTimeoutSecond
 During active multi-PR churn, enforce fast deterministic checks and perf gates on individual PRs. Once the full wave lands on the base branch, run **two final whole-system passes** via latest `Astra` (`codex exec -m <latest-astra-slug> -c model_reasoning_effort='"high"' -s read-only`):
 1. **Pass 1 — Whole-system correctness audit:** Check cross-feature state interactions, shared invariants, and end-to-end regressions across all newly combined PRs.
 2. **Pass 2 — Multi-device / hardware regression verification:** Profile against baseline on target hardware before tagging, publishing, or vendoring downstream.
+
+---
+
+## Coordinator Communication Cadence (Signal vs. Noise)
+
+Stay visibly accountable to the user without burning turns on status spam:
+
+1. **Send crisp, scannable user updates only on real state transitions:**
+   - **Wave / phase kickoff:** brief roster of active workers, owned file boundaries, and execution order.
+   - **Batch / milestone completion:** whenever a merge-queue batch lands, a deployment/cutover verifies live, or a phase finishes — tight bullets of what landed and what runs next.
+   - **Blockers, regressions, quota band shifts, or user-action gates:** report immediately with root cause and concrete options.
+   - **Anti-black-box heartbeat:** if active work runs **20–30 minutes** with no milestone yet, send a **2–3 line pulse** (actively running, queued, whether anything is stuck) so the user never has to ask if progress stalled.
+2. **Stay quiet (do not interrupt the user or burn extra turns) on:**
+   - Individual CI shard ticks, routine worker-to-worker handoffs, or self-healing retries while progress stays healthy.
+   - Internal polling — combine `swarm_wait` with relaxed `schedule(..., TimerCondition="never")` intervals (6–15 min depending on CI/build length) instead of tight loops.
+3. **Keep updates scannable:** answer any direct user question first in 1–2 lines, lead with concrete outcomes/SHAs/PR links, avoid walls of prose, and end with the Swarm board pill on its own line when a swarm is active.
