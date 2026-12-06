@@ -25,7 +25,7 @@ readiness, machine administration, and UniFi in
 | `fleet-chezmoi` | Probe a chezmoi fleet in one read-only batch, fast-path safe pulls and applies through roundhouse sealed plans, and reconcile only the paths that conflict. |
 | `frontend-design` | Build polished, non-generic web interfaces. |
 | `fusion-parametric-design` | Design real parametric CAD in Autodesk Fusion as an expert operator over MCP. |
-| `hybrid-swarm-orchestration` | Coordinate multi-PR waves across Antigravity Swarm, Claude Code, and Codex while managing worker quotas and Mergify. |
+| `hybrid-swarm-orchestration` | Coordinate multi-PR waves across Antigravity Swarm, Claude Code, Codex, and OpenCodex with quality-first model routing, multi-pool quota balancing, and Mergify gates. |
 | `instruments-profiling` | Profile macOS and iOS software with Instruments and `xctrace`. |
 | `native-app-performance` | Diagnose native application performance and hotspots. |
 | `onedrive-fileprovider-repair` | Diagnose and safely repair macOS OneDrive File Provider churn. |
