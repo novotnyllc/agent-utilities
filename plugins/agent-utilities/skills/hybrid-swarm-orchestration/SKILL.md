@@ -137,6 +137,12 @@ Never merge non-trivial work reviewed only by the same model family that built i
 - Run headed browser sessions or GPU browser profiling over SSH on a dedicated remote test host; if unavailable, keep local runs headless and record headed/GPU checks as pending.
 - Include this rule in every worker brief that involves browser tests, screenshots, or profiling.
 
+### Native GUI Automation & Computer Use (`cua-driver`)
+
+- Always use **`cua-driver`** (CLI `cua-driver` or the `cua-driver` MCP server, following the `cua-driver` skill) for native GUI / computer-use automation on macOS, Windows, or Linux rather than ad-hoc AppleScript, `cliclick`, `xdotool`, or screenshot-click scripts.
+- Before driving a GUI on any local or remote machine, preflight availability (`cua-driver --version` / `cua-driver doctor` or MCP `health_report`). If `cua-driver` is missing or its OS permissions (e.g., macOS Accessibility / Screen Recording) are not granted on that host, prompt the user and install/configure it (with explicit authorization) per the `cua-driver` skill instead of falling back to brittle workarounds.
+- Include this rule in every worker brief that involves native GUI or computer-use automation.
+
 ### Single-Shot Worker Briefs
 
 Each CLI worker invocation (`WaitMsBeforeAsync=5000`, `NotificationTimeoutSeconds=900–1200`) should instruct the worker to:
