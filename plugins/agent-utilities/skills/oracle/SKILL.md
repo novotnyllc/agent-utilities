@@ -77,7 +77,9 @@ prefix excludes. Oracle honors `.gitignore`, skips dotfiles unless the pattern
 names them, and rejects files over 1 MB by default. Choose the fewest files
 that still contain the answer. Browser uploads keep a single text/source file
 native and bundle multiple text/source files. Add `--browser-no-focus` to keep
-Chrome from taking keyboard focus during a run.
+Chrome from taking keyboard focus during a run. With Oracle 0.25.0 or newer,
+`--browser-model-strategy strict` refuses to send unless ChatGPT shows
+readable evidence of the selected model.
 
 For other flags, including API engines, remote browsers, project sources,
 and multi-model runs, see `"$ORACLE_CLI" --help` and

@@ -62,7 +62,7 @@
       "name": "oracle",
       "repository": "https://github.com/steipete/oracle.git",
       "path": "skills/oracle",
-      "commit": "370a0a93da640ad08fc1b9f63dc3d74e1979915b",
+      "commit": "2f04f44d3c1bb4c111ca5a07cacbee8ed13886df",
       "track": "refs/heads/main",
       "license": "MIT"
     }

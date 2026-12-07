@@ -26,7 +26,7 @@ chezmoi integration lives here as `fleet-chezmoi`.
 Railyard supplied the `cleanup-codex` implementation and the local Oracle
 adaptations at commit `aa9079f10941526b20627fafebb9a761429cfe76`.
 The Oracle skill text tracks `steipete/oracle` at commit
-`370a0a93da640ad08fc1b9f63dc3d74e1979915b` (MIT). Preserve its skill-local
+`2f04f44d3c1bb4c111ca5a07cacbee8ed13886df` (MIT). Preserve its skill-local
 installer, explicit binary override, and browser profile preferences when
 refreshing the skill.
 
@@ -70,3 +70,8 @@ refreshing the skill.
   skill-local installer. Carried forward only the `--browser-no-focus` and
   browser upload bundling notes; kept the installer, binary override, and
   browser profile preferences.
+- `oracle` (refresh to `2f04f44`): upstream's only skill change adds the
+  opt-in `strict` value to `--browser-model-strategy` (Oracle 0.25.0+), which
+  refuses to send unless ChatGPT shows readable selected-model evidence. Added
+  a version-guarded note to the consult section; the minimum installed version
+  stays 0.20.3 and the GPT-6 Pro flow keeps `select`.
