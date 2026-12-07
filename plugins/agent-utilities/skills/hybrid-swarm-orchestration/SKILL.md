@@ -89,18 +89,22 @@ ocx usage --range today          # token usage breakdown (--provider <name> opti
 Check `ocx provider quota --refresh`, `swarm(action="models", all=True)`, and `claude auth status` (verifies active login/account identity, not remaining quota) before launching Claude-heavy waves so subscriptions drain evenly instead of exhausting one lane while others sit idle:
 
 1. **Direct Claude inside Antigravity:** Use when Antigravity's third-party Claude bucket is healthy. *Stale-metadata trap:* after a `429 RESOURCE_EXHAUSTED`, `swarm(action="models")` can still display `"100%"` for `claude-*` models. Tell Swarm workers **never** to self-switch to `claude-*` inside Antigravity after a 429 — keep wrappers on latest `Carbon (Low)` and shell out to CLI lanes. Kill idle `mentions_only=false` workers without open PRs so broadcasts do not wake them into 429 loops.
-2. **Direct `claude -p` CLI:** Draws from the primary `claude.ai` subscription (`claude auth status`). Watch out in print mode: an exported `ANTHROPIC_API_KEY` takes precedence over stored subscription credentials and bills the API key instead.
+2. **Direct `claude -p` CLI:** Draws from the primary `claude.ai` subscription (`claude auth status`). **Never set `ANTHROPIC_API_KEY` when invoking `claude -p`** — use Claude Code's authenticated subscription defaults (`claude auth status`), and prefix `env -u ANTHROPIC_API_KEY` if an ambient shell exports one so print mode never overrides stored `claude.ai` credentials or bills an API key.
 3. **OpenCodex-pooled Claude:** `codex exec -m anthropic/<latest-opus-slug>`, `anthropic/<latest-mythos-slug>`, `anthropic/<latest-fable-slug>`, or `cursor/<latest-opus-slug>`, drawing from separate `ocx`-managed pools.
 
 ### 3. `codex exec` & `ocx` Invocation Hygiene
 
 - **Standardize all local Codex calls on `codex exec` (never use the `codex review` CLI subcommand):** For local code reviews and security audits, always run `codex exec -s read-only -m <resolved-latest-slug> -c model_reasoning_effort='"high"' -C <worktree> "<consistent review prompt>"`. One uniform interface preserves explicit `-m`, `-C`, `-s read-only`, and `--cyber-access-program` support and enforces a consistent repo-aware review rubric (invariants, cross-PR interactions, perf/security gates, evidence) instead of `codex review`'s generic wrapper. *(Note: commenting `@codex review` on a GitHub PR invokes the hosted GitHub App reviewer, which is separate from the local `codex review` CLI subcommand.)*
 - **Always pass `-m <resolved-latest-slug>` explicitly** to `codex exec`; never rely on `~/.codex/config.toml`'s default model.
-- **Keep local `ocx` loopback out of sandbox proxies:** First try appending loopback to `NO_PROXY` (`NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost"`) so external proxy settings stay intact for child commands. If a sandboxed shell's proxy still rejects loopback calls (e.g., `Direct IP access is not allowed`), scope proxy unsetting strictly to the `ocx` or `codex exec` invocation when permitted by your environment:
+- **Keep local `ocx` loopback out of sandbox proxies:** First try appending loopback to `NO_PROXY` (`NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost"`) so external proxy settings stay intact for child commands. If a sandboxed shell's proxy still rejects loopback calls (e.g., `Direct IP access is not allowed`), scope proxy unsetting strictly to the `ocx` or `codex exec` invocation when permitted by your environment — and when `ANTHROPIC_BASE_URL` points at local `ocx`, apply the same `NO_PROXY` / scoped proxy-unset rule to `claude -p` as well, still without setting `ANTHROPIC_API_KEY`:
 
 ```bash
 env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   NO_PROXY=127.0.0.1,localhost codex exec -m <resolved-latest-slug> ...
+
+# When ANTHROPIC_BASE_URL points at local ocx (never set ANTHROPIC_API_KEY):
+env -u ANTHROPIC_API_KEY -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+  NO_PROXY=127.0.0.1,localhost claude -p --model <resolved-latest-slug> ...
 ```
 
 ### 4. Three Quality-Preserving Quota Bands
