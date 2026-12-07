@@ -15,6 +15,23 @@ Resolve live slugs at session start before launching workers:
 - **Antigravity Swarm:** `swarm(action="models", all=True)`
 - **OpenCodex (`ocx`) / Codex CLI:** `ocx models live`, `ocx models list`, `ocx provider quota --refresh`, or `~/.codex/opencodex-catalog.json` / `~/.codex/models_cache.json`
 - **Explicit slug rule:** Always pass `-m <resolved-latest-slug>` explicitly to `codex exec` (and `--model <resolved-latest-slug>` to `claude -p` when targeting a specific Claude tier) so local config defaults never hijack a run.
+- **Daybreak Blue runtime discovery (`$DAYBREAK_MODEL` — never `gpt-daybreak-blue-latest`):** **Never** use the deprecated `gpt-daybreak-blue-latest` alias (or any legacy `daybreak` alias slug), even when combined with `--cyber-access-program daybreak_blue`. Resolve `$DAYBREAK_MODEL` dynamically at runtime from `~/.codex/models_cache.json` (fall back to `~/.codex/opencodex-catalog.json` if `models_cache.json` is absent) by picking the highest-priority visible (`visibility == "list"`) non-alias model whose `available_access_programs.cyber` contains `"daybreak_blue"` and `daybreak_availability` is `"available"` (or omitted):
+
+  ```bash
+  DAYBREAK_MODEL=$(jq -r '
+    .models
+    | map(select(
+        .visibility == "list"
+        and ((.available_access_programs.cyber // []) | index("daybreak_blue"))
+        and ((.available_access_programs.daybreak_availability // "available") == "available")
+        and ((.slug | test("daybreak")) | not)
+      ))
+    | sort_by(.opencodex_native_source_priority // .priority // 9999)
+    | .[0].slug
+  ' ~/.codex/models_cache.json)
+  ```
+
+  When the latest general frontier model (e.g., latest `Sol` or `Astra`) reports `daybreak_availability: "unavailable_for_model"`, this query automatically selects the highest-priority eligible visible model instead of falling back to deprecated `gpt-daybreak-blue-latest` or hidden internal slugs — and automatically upgrades whenever OpenAI enables `daybreak_blue` on a newer frontier model.
 
 ## Coordinator vs. Orchestrator Mode
 
@@ -36,7 +53,7 @@ Use placeholders below with the live latest-generation slug resolved for each fa
 | **Core product, full-stack, simulation/rendering/runtime, architecture & complex debugging** | **Latest `Neon` (`High`)** (`XHigh` or latest **`Hydrogen` (`XHigh`)** for novel math/GPU/concurrency root causes) | Primary builder for whole-repo invariants balancing product feel, correctness, and performance. |
 | **Frontend UI, design systems, CSS/SVG craft, accessibility & visual polish** | **Latest `Opus` (`High`)** via Antigravity, `claude -p --model <latest-opus-slug> --effort high`, or `codex exec -m anthropic/<latest-opus-slug>` (latest **`Sonnet` (`High`)** for small scoped tweaks) | Require headless Desktop + Mobile Chromium & WebKit PNG inspection (touch targets `>= 44px`, contrast, focus restore, browser form-control resets). |
 | **Compiler/AST tooling, build/bundler transforms, strict systems/WASM/hardening & adversarial review** | **Latest `Astra`** via `codex exec -m <latest-astra-slug> -c model_reasoning_effort='"high"'` (`xhigh` for deep hunts; `-s read-only` for pre-merge review gates) | Flagship for strict invariants and independent review. **Never** make `Astra` sole lead on open-ended art direction or UX feel without a UX/product partner (`Neon` or `Opus`). |
-| **Defensive cybersecurity, threat modeling, auth/RLS/CSP/XSS & secret-boundary audits** | **Latest `Mythos` (`High`)** (`claude -p --model <latest-mythos-slug> --effort high` or `codex exec -m anthropic/<latest-mythos-slug>`) paired with **Daybreak Blue** (`codex exec --cyber-access-program daybreak_blue -m <supported-openai-cyber-slug> -c model_reasoning_effort='"high"' -s read-only`) | `Mythos` carries cyber-defense access as primary security specialist. Invoke Daybreak Blue via `--cyber-access-program daybreak_blue` on `codex exec` (never via standalone legacy `-m` alias): OpenAI provider only, omit on normal turns, **not supported with `codex review`**, verify live `Sol`/cyber-eligible model compatibility at runtime, always pass explicit `high`/`xhigh` effort, and use Daybreak (`defense-factory` / `codex-security`) plugin workflows for full local/cloud security scans. |
+| **Defensive cybersecurity, threat modeling, auth/RLS/CSP/XSS & secret-boundary audits** | **Latest `Mythos` (`High`)** (`claude -p --model <latest-mythos-slug> --effort high` or `codex exec -m anthropic/<latest-mythos-slug>`) paired with **Daybreak Blue** (`codex exec --cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL" -c model_reasoning_effort='"high"' -s read-only`) | `Mythos` carries cyber-defense access as primary security specialist. Invoke Daybreak Blue via `--cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL"` on `codex exec`: **never** use deprecated `gpt-daybreak-blue-latest` (not standalone and **not** alongside `--cyber-access-program daybreak_blue`), resolve `$DAYBREAK_MODEL` dynamically via the runtime `jq` query above, OpenAI provider only, omit `--cyber-access-program` on normal turns, **not supported with `codex review`**, always pass explicit `high`/`xhigh` effort, and use Daybreak (`defense-factory` / `codex-security`) plugin workflows for full local/cloud security scans. |
 | **Technical writing, guides, docs & editorial prose (`ce-noslop`)** | **Latest `Fable`** via `claude -p --model <latest-fable-slug>` or `codex exec -m anthropic/<latest-fable-slug>` | Strictly for prose and documentation. **Never** assign performance-sensitive JS or interactive runtime logic to `Fable`; pair latest `Neon (High)` or `Astra` for code. |
 | **Visual screenshot & rendered-viewport inspection** | **Latest `Opus` (`High`)**, **latest `Neon` (`High`)**, or **latest `Astra` (`high`)** multimodal directly | Inspect rendered UI and CAD orthographic/isometric screenshots natively without superseded vision models. |
 | **Mechanical plumbing only** (rebases, lockfile/vendor bumps, CI/infra scripts, file moves, bounded conflict resolution) | **Latest `Sol`** (`codex exec -m <latest-sol-slug> -c model_reasoning_effort='"high"'`) or **latest `Carbon` (`Medium`)** | **Forbidden** for nuanced feature design, UI craft, shaders, physics/simulation, or reverse engineering. |
@@ -48,7 +65,7 @@ Route by stage when running binary analysis, protocol recovery, or clean-room re
 
 1. **Static binary, decompilation, IDA MCP, protocol & obfuscated bundle analysis:**
    - **Latest `Astra` (`high` / `xhigh`)** + **latest `Mythos` (`high`)** — flagship pair for decompiled native/managed/WASM/bytecode analysis, IDA MCP struct/xref/calling-convention recovery, obfuscated JS/Electron unpacking, and exact wire-protocol/state-machine reconstruction (`Mythos` brings cyber-defense capabilities; `Astra` excels at bit-exact structures and control-flow invariants).
-   - **Daybreak Blue (`codex exec --cyber-access-program daybreak_blue -m <supported-openai-cyber-slug> -c model_reasoning_effort='"high"' -s read-only`)** — focused defensive cybersecurity, attack-surface, and IPC/entitlement-boundary analysis on shipped artifacts as a complementary cross-family check alongside `Mythos` (OpenAI provider only; verify live `Sol`/cyber-eligible model compatibility; pair with `defense-factory` / `codex-security` plugin workflows for full scans).
+   - **Daybreak Blue (`codex exec --cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL" -c model_reasoning_effort='"high"' -s read-only`)** — focused defensive cybersecurity, attack-surface, and IPC/entitlement-boundary analysis on shipped artifacts as a complementary cross-family check alongside `Mythos` (OpenAI provider only; resolve `$DAYBREAK_MODEL` dynamically via the runtime `jq` query above and **never** use deprecated `gpt-daybreak-blue-latest`, even with `--cyber-access-program daybreak_blue`; pair with `defense-factory` / `codex-security` plugin workflows for full scans).
 2. **Large-artifact synthesis & multi-trace correlation:**
    - **Latest `Neon` (`High` / `XHigh`)** — best for holding large decompiled dumps, runtime traces, packet captures, and multi-binary IPC graphs together to synthesize an end-to-end architecture or behavior-only specification.
 3. **Clean-room rebuild (two-phase isolation):**
@@ -96,6 +113,7 @@ Check `ocx provider quota --refresh`, `swarm(action="models", all=True)`, and `c
 
 - **Standardize all local Codex calls on `codex exec` (never use the `codex review` CLI subcommand):** For local code reviews and security audits, always run `codex exec -s read-only -m <resolved-latest-slug> -c model_reasoning_effort='"high"' -C <worktree> "<consistent review prompt>"`. One uniform interface preserves explicit `-m`, `-C`, `-s read-only`, and `--cyber-access-program` support and enforces a consistent repo-aware review rubric (invariants, cross-PR interactions, perf/security gates, evidence) instead of `codex review`'s generic wrapper. *(Note: commenting `@codex review` on a GitHub PR invokes the hosted GitHub App reviewer, which is separate from the local `codex review` CLI subcommand.)*
 - **Always pass `-m <resolved-latest-slug>` explicitly** to `codex exec`; never rely on `~/.codex/config.toml`'s default model.
+- **Never use deprecated `gpt-daybreak-blue-latest` (even with `--cyber-access-program daybreak_blue`):** For Daybreak Blue runs, always resolve `$DAYBREAK_MODEL` dynamically from `~/.codex/models_cache.json` (fallback `~/.codex/opencodex-catalog.json`) via the `jq` query in *Dynamic Latest-Slug Discovery* above and pass `--cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL"` explicitly.
 - **Keep local `ocx` loopback out of sandbox proxies:** First try appending loopback to `NO_PROXY` (`NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost"`) so external proxy settings stay intact for child commands. If a sandboxed shell's proxy still rejects loopback calls (e.g., `Direct IP access is not allowed`), scope proxy unsetting strictly to the `ocx` or `codex exec` invocation when permitted by your environment — and when `ANTHROPIC_BASE_URL` points at local `ocx`, apply the same `NO_PROXY` / scoped proxy-unset rule to `claude -p` as well, still without setting `ANTHROPIC_API_KEY`:
 
 ```bash
@@ -127,7 +145,7 @@ Never merge non-trivial work reviewed only by the same model family that built i
 - **`Claude` builds** → latest `Astra` (`codex exec -m <latest-astra-slug> -c model_reasoning_effort='"high"' -s read-only`) performs the adversarial engineering/correctness review.
 - **`Codex` builds UX or visual work** → latest `Opus (High)` or latest `Neon (High)` critiques layout, ergonomics, and rendered screenshots.
 - **`Fable` prose touching interactive code** → latest `Neon (High)` or latest `Astra` reviews the code path.
-- **Security-sensitive boundaries** → cross-check latest `Mythos` with Daybreak Blue (`codex exec --cyber-access-program daybreak_blue -m <supported-openai-cyber-slug> -c model_reasoning_effort='"high"' -s read-only`) or latest `Astra`, and use Daybreak (`defense-factory` / `codex-security`) plugin workflows for full local/cloud scans.
+- **Security-sensitive boundaries** → cross-check latest `Mythos` with Daybreak Blue (`codex exec --cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL" -c model_reasoning_effort='"high"' -s read-only`, with `$DAYBREAK_MODEL` resolved dynamically and never `gpt-daybreak-blue-latest`) or latest `Astra`, and use Daybreak (`defense-factory` / `codex-security`) plugin workflows for full local/cloud scans.
 
 ### Strict File Boundaries & Persistent Worktrees
 
