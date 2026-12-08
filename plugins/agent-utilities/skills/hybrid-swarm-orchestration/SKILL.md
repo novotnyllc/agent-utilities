@@ -35,10 +35,11 @@ Resolve live slugs at session start before launching workers:
 
 ## Coordinator vs. Orchestrator Mode
 
+- **Gemini 4 tier ladder (do not invert):** **`Carbon`** is the flagship, deepest-reasoning tier (slowest, highest accuracy for hard architecture/math/GPU/long-horizon logic); **`Neon`** is the mid-to-high coding and Swarm coordination workhorse; **`Hydrogen`** is the fast, cost-efficient execution and wrapper tier (Flash successor).
 - **Multi-agent `/swarm` coordinator:** Run on the **regular latest `Neon` (`High`)** — not `Orchestrator (Neon)`. Swarm workers already act as executors, and `High` avoids the routine wakeup overhead of `XHigh`.
-  - Step down to latest **`Carbon` (`Medium`)** only below ~15% quota.
-  - Reserve latest **`Carbon` (`Low`)** strictly for thin CLI-wrapper workers, stall monitors, or `< 5%` emergency drain.
-- **Single-agent (non-Swarm) Antigravity sessions:** Use **`Orchestrator (Neon)`** paired with a latest **`Carbon` (`High`/`Medium`)** executor when one agent plans and performs many direct edits itself.
+  - Step down to latest **`Hydrogen` (`Medium`)** only below ~15% quota.
+  - Reserve latest **`Hydrogen` (`Low`)** strictly for thin CLI-wrapper workers, stall monitors, or `< 5%` emergency drain.
+- **Single-agent (non-Swarm) Antigravity sessions:** Use **`Orchestrator (Neon)`** paired with a latest **`Hydrogen` (`High`/`Medium`)** executor when one agent plans and performs many direct edits itself.
 - **Keep the coordinator architectural:** Hold the repo dependency graph, disjoint file boundaries, cross-PR checks, and merge batching. Park with `swarm_wait` + `schedule(..., TimerCondition="never")` (6–15 min intervals depending on CI/build length so stray background/429 notifications do not cancel check timers) instead of polling loops.
 - **Delegate heavy execution in one shell call:** Thin Swarm wrappers spend `2–3` turns max per PR launching `claude -p` or `codex exec` in persistent worktrees outside `/tmp`.
 
@@ -50,13 +51,13 @@ Use placeholders below with the live latest-generation slug resolved for each fa
 
 | Domain / Workload | Primary Family & Invocation | Guardrails & Notes |
 | --- | --- | --- |
-| **Core product, full-stack, simulation/rendering/runtime, architecture & complex debugging** | **Latest `Neon` (`High`)** (`XHigh` or latest **`Hydrogen` (`XHigh`)** for novel math/GPU/concurrency root causes) | Primary builder for whole-repo invariants balancing product feel, correctness, and performance. |
+| **Core product, full-stack, simulation/rendering/runtime, architecture & complex debugging** | **Latest `Neon` (`High`)** (`XHigh` or latest **`Carbon` (`High`/`XHigh`)** for novel math/GPU/concurrency root causes and deepest long-horizon architecture) | Primary builder for whole-repo invariants balancing product feel, correctness, and performance; escalate to flagship `Carbon` only when deep reasoning outweighs latency. |
 | **Frontend UI, design systems, CSS/SVG craft, accessibility & visual polish** | **Latest `Opus` (`High`)** via Antigravity, `claude -p --model <latest-opus-slug> --effort high`, or `codex exec -m anthropic/<latest-opus-slug>` (latest **`Sonnet` (`High`)** for small scoped tweaks) | Require headless Desktop + Mobile Chromium & WebKit PNG inspection (touch targets `>= 44px`, contrast, focus restore, browser form-control resets). |
 | **Compiler/AST tooling, build/bundler transforms, strict systems/WASM/hardening & adversarial review** | **Latest `Astra`** via `codex exec -m <latest-astra-slug> -c model_reasoning_effort='"high"'` (`xhigh` for deep hunts; `-s read-only` for pre-merge review gates) | Flagship for strict invariants and independent review. **Never** make `Astra` sole lead on open-ended art direction or UX feel without a UX/product partner (`Neon` or `Opus`). |
 | **Defensive cybersecurity, threat modeling, auth/RLS/CSP/XSS & secret-boundary audits** | **Latest `Mythos` (`High`)** (`claude -p --model <latest-mythos-slug> --effort high` or `codex exec -m anthropic/<latest-mythos-slug>`) paired with **Daybreak Blue** (`codex exec --cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL" -c model_reasoning_effort='"high"' -s read-only`) | `Mythos` carries cyber-defense access as primary security specialist. Invoke Daybreak Blue via `--cyber-access-program daybreak_blue -m "$DAYBREAK_MODEL"` on `codex exec`: **never** use deprecated `gpt-daybreak-blue-latest` (not standalone and **not** alongside `--cyber-access-program daybreak_blue`), resolve `$DAYBREAK_MODEL` dynamically via the runtime `jq` query above, OpenAI provider only, omit `--cyber-access-program` on normal turns, **not supported with `codex review`**, always pass explicit `high`/`xhigh` effort, and use Daybreak (`defense-factory` / `codex-security`) plugin workflows for full local/cloud security scans. |
 | **Technical writing, guides, docs & editorial prose (`ce-noslop`)** | **Latest `Fable`** via `claude -p --model <latest-fable-slug>` or `codex exec -m anthropic/<latest-fable-slug>` | Strictly for prose and documentation. **Never** assign performance-sensitive JS or interactive runtime logic to `Fable`; pair latest `Neon (High)` or `Astra` for code. |
 | **Visual screenshot & rendered-viewport inspection** | **Latest `Opus` (`High`)**, **latest `Neon` (`High`)**, or **latest `Astra` (`high`)** multimodal directly | Inspect rendered UI and CAD orthographic/isometric screenshots natively without superseded vision models. |
-| **Mechanical plumbing only** (rebases, lockfile/vendor bumps, CI/infra scripts, file moves, bounded conflict resolution) | **Latest `Sol`** (`codex exec -m <latest-sol-slug> -c model_reasoning_effort='"high"'`) or **latest `Carbon` (`Medium`)** | **Forbidden** for nuanced feature design, UI craft, shaders, physics/simulation, or reverse engineering. |
+| **Mechanical plumbing & ops housekeeping** (rebases, lockfile/vendor bumps, CI/infra scripts, worktree pruning, file moves, bounded conflict resolution) | **Latest `Sol`** (`codex exec -m <latest-sol-slug> -c model_reasoning_effort='"high"'`) or **latest `Hydrogen` (`Medium`)** (or latest **`Sonnet` (`Medium`)** for multi-OS shell/destructive-gate caution) | **Forbidden** for nuanced feature design, UI craft, shaders, physics/simulation, or reverse engineering. |
 | **High-volume mechanical relief valve (optional)** | Latest secondary open/partner coding model in `ocx` (e.g., latest `zai/glm` family: `codex exec -m <latest-relief-slug> -c model_reasoning_effort='"high"'`) | Repetitive mechanical sweeps only when primary pools tighten; never for core engineering, UI craft, security, or RE. |
 
 ### Reverse Engineering & Clean-Room Reconstruction
@@ -71,7 +72,7 @@ Route by stage when running binary analysis, protocol recovery, or clean-room re
 3. **Clean-room rebuild (two-phase isolation):**
    - **Phase 1 (Investigation — artifact-aware):** Latest `Astra`, `Mythos`, or `Neon (High)` authors a clean **behavior-only specification** with zero copied symbols or decompiled code.
    - **Phase 2 (Fresh rebuild — spec-only):** Route by target domain using the standard Builder Matrix (`Neon (High)` for core engine/systems, `Opus (High)` for UI, `Astra` for mutation-tested verification and protocol parity).
-4. **Hard exclusions for RE:** Never use superseded previous-generation models, `Sol`, `Fable`, or `Carbon` for binary, decompilation, or protocol reverse engineering.
+4. **Hard exclusions for RE:** Never use superseded previous-generation models, `Sol`, `Fable`, or `Hydrogen` for binary, decompilation, or protocol reverse engineering. (Flagship `Carbon` is permitted alongside `Neon (High)` / `Astra` / `Mythos` for deep multi-artifact analysis.)
 
 ### 3D Modeling & Parametric CAD (Provisional Routing + Calibration)
 
@@ -105,7 +106,7 @@ ocx usage --range today          # token usage breakdown (--provider <name> opti
 
 Check `ocx provider quota --refresh`, `swarm(action="models", all=True)`, and `claude auth status` (verifies active login/account identity, not remaining quota) before launching Claude-heavy waves so subscriptions drain evenly instead of exhausting one lane while others sit idle:
 
-1. **Direct Claude inside Antigravity:** Use when Antigravity's third-party Claude bucket is healthy. *Stale-metadata trap:* after a `429 RESOURCE_EXHAUSTED`, `swarm(action="models")` can still display `"100%"` for `claude-*` models. Tell Swarm workers **never** to self-switch to `claude-*` inside Antigravity after a 429 — keep wrappers on latest `Carbon (Low)` and shell out to CLI lanes. Kill idle `mentions_only=false` workers without open PRs so broadcasts do not wake them into 429 loops.
+1. **Direct Claude inside Antigravity:** Use when Antigravity's third-party Claude bucket is healthy. *Stale-metadata trap:* after a `429 RESOURCE_EXHAUSTED`, `swarm(action="models")` can still display `"100%"` for `claude-*` models. Tell Swarm workers **never** to self-switch to `claude-*` inside Antigravity after a 429 — keep wrappers on latest `Hydrogen (Low)` and shell out to CLI lanes. Kill idle `mentions_only=false` workers without open PRs so broadcasts do not wake them into 429 loops.
 2. **Direct `claude -p` CLI:** Draws from the primary `claude.ai` subscription (`claude auth status`). **Never set `ANTHROPIC_API_KEY` when invoking `claude -p`** — use Claude Code's authenticated subscription defaults (`claude auth status`), and prefix `env -u ANTHROPIC_API_KEY` if an ambient shell exports one so print mode never overrides stored `claude.ai` credentials or bills an API key.
 3. **OpenCodex-pooled Claude:** `codex exec -m anthropic/<latest-opus-slug>`, `anthropic/<latest-mythos-slug>`, `anthropic/<latest-fable-slug>`, or `cursor/<latest-opus-slug>`, drawing from separate `ocx`-managed pools.
 
@@ -131,9 +132,9 @@ Never degrade code quality early to save tokens; step down only at clear thresho
 
 | Band (Remaining) | Routing Policy |
 | --- | --- |
-| **`100% → 30%` (Normal)** | Full quality-first matrix: latest `Neon (High)` coordinator & primary builder, latest `Opus (High)` UI/design, latest `Astra (high)` systems/review, latest `Mythos` + `Daybreak Blue` security audits, balanced across Antigravity, `claude -p`, and `ocx` pools. |
-| **`30% → 10%` (Paced)** | Keep flagship models on core engineering, UI craft, security, and adversarial review. Run thin `Carbon (Low)` Swarm wrappers shelling out to whichever CLI pool has the most headroom in `ocx provider quota --refresh`. Step coordinator to `Carbon (Medium)` below ~15%. Pause non-critical speculative work. |
-| **`< 10%` (Emergency Drain)** | Stop launching new feature waves. Finish in-flight reviews, resolve threads, and drain the merge queue only. Drop coordinator to `Carbon (Low)` below ~5% and route remaining diffs strictly to healthy external CLI pools. |
+| **`100% → 30%` (Normal)** | Full quality-first matrix: latest `Neon (High)` coordinator & primary builder (escalating to flagship `Carbon (High/XHigh)` for hardest reasoning/GPU root causes), latest `Opus (High)` UI/design, latest `Astra (high)` systems/review, latest `Mythos` + `Daybreak Blue` security audits, balanced across Antigravity, `claude -p`, and `ocx` pools. |
+| **`30% → 10%` (Paced)** | Keep flagship models on core engineering, UI craft, security, and adversarial review. Run thin `Hydrogen (Low)` Swarm wrappers shelling out to whichever CLI pool has the most headroom in `ocx provider quota --refresh`. Step coordinator to `Hydrogen (Medium)` below ~15%. Pause non-critical speculative work. |
+| **`< 10%` (Emergency Drain)** | Stop launching new feature waves. Finish in-flight reviews, resolve threads, and drain the merge queue only. Drop coordinator to `Hydrogen (Low)` below ~5% and route remaining diffs strictly to healthy external CLI pools. |
 
 ---
 
