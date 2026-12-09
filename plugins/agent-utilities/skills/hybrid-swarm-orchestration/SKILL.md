@@ -47,9 +47,9 @@ Resolve live slugs at session start before launching workers:
 
 ## Executing a Plan (`ce-plan` / Spec → Swarm Wave)
 
-When handed a plan document (e.g., from `ce-plan` or a spec path) alongside `/swarm` and `/hybrid-swarm-orchestration`:
+Use `/swarm` + `/hybrid-swarm-orchestration` to **execute** an agreed plan or spec, not for open-ended upfront planning (do brainstorming/planning in a regular non-Swarm thread first — e.g., via `ce-brainstorm` / `ce-plan` when available, or any user-supplied plan). When handed a plan document alongside `/swarm` and `/hybrid-swarm-orchestration`:
 
-1. **Intake & live preflight:** Read the plan document, target repo `AGENTS.md`, and CI/merge policy first. Resolve live latest-generation slugs and quota headroom (`swarm(action="models", all=True)`, `ocx models live`, `ocx provider quota --refresh`, `claude auth status`) before spawning workers.
+1. **Intake, thread identity & live preflight:** Read the plan document, target repo `AGENTS.md`, and CI/merge policy first. Immediately rename the coordinator thread so it is clearly identifiable as an orchestrator (see *Orchestrator Thread Identity & Mid-Wave Triage* below). Resolve live latest-generation slugs and quota headroom (`swarm(action="models", all=True)`, `ocx models live`, `ocx provider quota --refresh`, `claude auth status`) before spawning workers.
 2. **Partition into file-disjoint waves:** Preserve the plan's dependency order — complete foundational prerequisites (such as new shared schemas, types, or build steps that downstream units depend on) first, parallelize file-disjoint work units / PRs with explicit **owned paths** and **forbidden paths** once their prerequisites are merged (or branched from the verified prerequisite commit in local-only or held-PR scopes), and defer independent shared-spine cleanup/refactors until after parallel feature units merge. Honor the stated delivery scope (local branches only, draft/held PRs with `do-not-merge`, or full PR + merge-queue landing); ask if ambiguous.
 3. **Route each unit by domain:** Assign workers using the Builder Matrix below in persistent worktrees outside `/tmp` (e.g., `~/dev/<repo>-worktrees/<branch>`), keeping local browser verification strictly headless.
 4. **`ce-work` boundary inside a Swarm:**
@@ -57,6 +57,17 @@ When handed a plan document (e.g., from `ce-plan` or a spec path) alongside `/sw
    - **Complex Antigravity Swarm workers (optional):** For a multi-step unit executed directly by an Antigravity Swarm worker, instruct the worker in its brief to invoke `ce-work mode:return-to-caller <unit-specific work statement with owned paths and acceptance checks>` (never bare `mode:return-to-caller` and never the whole plan path) inside its isolated worktree. The worker performs per-unit commits and local verification (`standalone_shipping_skipped: true`) and returns its branch, head SHA, and verification results; the coordinator owns PR creation and shipping for that branch.
    - **Thin CLI-wrapper workers:** Skip `ce-work` and drive `claude -p` / `codex exec` via `Single-Shot Worker Briefs` (pushing and opening a draft/held PR only when publishing is authorized in the brief, or returning branch, head SHA, and verification results for coordinator-owned publishing).
 5. **Gates & completion:** Enforce the two-layer pre-queue gate (cross-family read-only review + `0` unresolved review threads) on every PR, then run the end-of-wave whole-system audit once the wave lands.
+
+### Orchestrator Thread Identity & Mid-Wave Triage
+
+- **Rename the coordinator thread immediately at kickoff:** Where the harness supports setting or renaming thread titles (e.g., Antigravity's `conversations` skill via `ConversationService/UpdateConversation` on `$ANTIGRAVITY_CONVERSATION_ID`), rename the active coordinator thread to `<status> [Orchestrator] <initiative / plan name>` so it stands out from worker, planning, and debugging threads in the sidebar:
+  - `⚙️ [Orchestrator] <initiative>` — actively running (no user attention needed)
+  - `❓ [Orchestrator] <initiative>` — waiting on a user decision, clarification, or approval
+  - `⚠️ [Orchestrator] <initiative>` — blocked or stopped on a failing check/gate
+  - `✅ [Orchestrator] <initiative>` — all work in the agreed scope is complete and verified
+  Update the title only when the overall status emoji or material initiative changes (never for intermediate steps). Apply the `[Orchestrator]` prefix to agent-generated titles; if the user already gave the thread an explicit custom title, preserve their wording and update only its status emoji unless asked otherwise.
+- **In-scope bugs, regressions, or adjustments during the wave:** Keep these in the active orchestrator thread. Do **not** implement fixes inline — route them to the owning worker (or spawn a scoped fix/verifier worker with explicit file boundaries) on the Swarm board while preserving wave dependencies. Record unrelated side issues discovered by workers in the wave report rather than spinning off unrequested work.
+- **User-introduced unrelated bugs, new feature ideas, or the next campaign:** Keep one thread per cohesive initiative so side ideas never derail or pollute the active Swarm wave. When the user introduces an unrelated bug, feature idea, or next campaign in the active orchestrator thread, and the harness supports programmatic thread creation (e.g., Antigravity's `conversations` skill via `ConversationService/CreateConversation` with `$ANTIGRAVITY_PROJECT_ID`), **automatically spin off a fresh non-Swarm thread without asking first** — with a status-prefixed descriptive title, appropriate model, and a self-contained initial prompt naming the repo, relevant files/context, and any applicable planning/debugging skill when available (e.g., `ce-brainstorm`, `ce-plan`, or `ce-debug`) — and reply here with the harness's native clickable thread link when available (e.g., `[<Title>](conversation://<id>)` in Antigravity) or the confirmed title and ID otherwise. Where the harness has no thread-creation API, acknowledge the item separately and provide a short copy-pasteable starter prompt for a new thread instead of mixing it into the active wave.
 
 ---
 
@@ -212,7 +223,7 @@ During active multi-PR churn, enforce fast deterministic checks and perf gates o
 
 Stay visibly accountable to the user without burning turns on status spam:
 
-1. **Send crisp, scannable user updates only on real state transitions:**
+1. **Send crisp, scannable user updates only on real state transitions** (and update the `[Orchestrator]` thread title's status emoji when the overall state shifts between `⚙️`, `❓`, `⚠️`, and `✅`):
    - **Wave / phase kickoff:** brief roster of active workers, owned file boundaries, and execution order.
    - **Batch / milestone completion:** whenever a merge-queue batch lands, a deployment/cutover verifies live, or a phase finishes — tight bullets of what landed and what runs next.
    - **Blockers, regressions, quota band shifts, or user-action gates:** report immediately with root cause and concrete options.
