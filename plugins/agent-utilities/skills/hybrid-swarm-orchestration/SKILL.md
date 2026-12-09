@@ -45,6 +45,21 @@ Resolve live slugs at session start before launching workers:
 
 ---
 
+## Executing a Plan (`ce-plan` / Spec → Swarm Wave)
+
+When handed a plan document (e.g., from `ce-plan` or a spec path) alongside `/swarm` and `/hybrid-swarm-orchestration`:
+
+1. **Intake & live preflight:** Read the plan document, target repo `AGENTS.md`, and CI/merge policy first. Resolve live latest-generation slugs and quota headroom (`swarm(action="models", all=True)`, `ocx models live`, `ocx provider quota --refresh`, `claude auth status`) before spawning workers.
+2. **Partition into file-disjoint waves:** Preserve the plan's dependency order — complete foundational prerequisites (such as new shared schemas, types, or build steps that downstream units depend on) first, parallelize file-disjoint work units / PRs with explicit **owned paths** and **forbidden paths** once their prerequisites are merged (or branched from the verified prerequisite commit in local-only or held-PR scopes), and defer independent shared-spine cleanup/refactors until after parallel feature units merge. Honor the stated delivery scope (local branches only, draft/held PRs with `do-not-merge`, or full PR + merge-queue landing); ask if ambiguous.
+3. **Route each unit by domain:** Assign workers using the Builder Matrix below in persistent worktrees outside `/tmp` (e.g., `~/dev/<repo>-worktrees/<branch>`), keeping local browser verification strictly headless.
+4. **`ce-work` boundary inside a Swarm:**
+   - **Never run standalone `ce-work` at the coordinator level** — the Swarm coordinator owns wave orchestration, publishing authorization, cross-family review gates, and merge-queue batching.
+   - **Complex Antigravity Swarm workers (optional):** For a multi-step unit executed directly by an Antigravity Swarm worker, instruct the worker in its brief to invoke `ce-work mode:return-to-caller <unit-specific work statement with owned paths and acceptance checks>` (never bare `mode:return-to-caller` and never the whole plan path) inside its isolated worktree. The worker performs per-unit commits and local verification (`standalone_shipping_skipped: true`) and returns its branch, head SHA, and verification results; the coordinator owns PR creation and shipping for that branch.
+   - **Thin CLI-wrapper workers:** Skip `ce-work` and drive `claude -p` / `codex exec` via `Single-Shot Worker Briefs` (pushing and opening a draft/held PR only when publishing is authorized in the brief, or returning branch, head SHA, and verification results for coordinator-owned publishing).
+5. **Gates & completion:** Enforce the two-layer pre-queue gate (cross-family read-only review + `0` unresolved review threads) on every PR, then run the end-of-wave whole-system audit once the wave lands.
+
+---
+
 ## Quality-First Builder Matrix
 
 Use placeholders below with the live latest-generation slug resolved for each family at session start. **Hard rule: never route to superseded previous-generation models.**
@@ -151,7 +166,7 @@ Never merge non-trivial work reviewed only by the same model family that built i
 ### Strict File Boundaries & Persistent Worktrees
 
 - Assign every parallel worker exact **owned paths** and **forbidden paths** in its brief.
-- Sequence shared-spine refactors (central config, global schemas, build-pipeline transforms) **after** feature PRs merge so you rebase once instead of N times.
+- Sequence **independent** shared-spine refactors (central config, global schemas, build-pipeline transforms) **after** feature PRs merge so you rebase once instead of N times; land or branch from foundational prerequisites first when downstream features depend on them.
 - Place worktrees and durable evidence outside `/tmp` (which reboots wipe) — e.g., `~/dev/<repo>-worktrees/<branch>` or `<repo>.worktrees/<branch>`.
 
 ### Never Steal Desktop Focus with Local Headed Browsers
