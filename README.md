@@ -10,7 +10,8 @@ adapted copies from `steipete/agent-scripts`; adaptations avoid
 upstream-specific machine names, home paths, vault names, and package paths.
 
 Shared delivery, orchestration, and review policy live in the sibling
-[`railyard`](https://github.com/novotnyllc/railyard) plugin; fleet
+[`railyard`](https://github.com/novotnyllc/railyard) plugin (swarm and
+multi-CLI orchestration is `railyard:orchestrate`); fleet
 readiness, machine administration, and UniFi in
 [`roundhouse`](https://github.com/novotnyllc/roundhouse).
 
@@ -18,14 +19,13 @@ readiness, machine administration, and UniFi in
 
 | Skill | Purpose |
 | --- | --- |
-| `browser-use` | Automate Chrome with the native browser tool or fallback bridge. |
+| `browser-use` | Drive the signed-in browser: Ardia background tabs first, then Chrome's native tool, with DevTools CDP as the last fallback. |
 | `clean-room-rebuild` | Rebuild a feature from a shipped app via a behaviour-only spec and mutation-tested checks. |
 | `cleanup-codex` | Diagnose macOS Codex descriptor pressure and recover a stuck app-server or leftover processes. |
 | `create-cli` | Design predictable command-line arguments, help, output, and errors. |
 | `fleet-chezmoi` | Probe a chezmoi fleet in one read-only batch, fast-path safe pulls and applies through roundhouse sealed plans, and reconcile only the paths that conflict. |
 | `frontend-design` | Build polished, non-generic web interfaces. |
 | `fusion-parametric-design` | Design real parametric CAD in Autodesk Fusion as an expert operator over MCP. |
-| `hybrid-swarm-orchestration` | Coordinate multi-PR waves across Antigravity Swarm, Claude Code, Codex, OpenCode, and OpenCodex with quality-first model routing, multi-pool quota balancing, Ardia-first browser hygiene, and Mergify gates. |
 | `instruments-profiling` | Profile macOS and iOS software with Instruments and `xctrace`. |
 | `native-app-performance` | Diagnose native application performance and hotspots. |
 | `onedrive-fileprovider-repair` | Diagnose and safely repair macOS OneDrive File Provider churn. |
