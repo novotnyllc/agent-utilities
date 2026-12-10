@@ -58,8 +58,8 @@ refreshing the skill.
   and reachable, (2) Chrome's native browser tool when Chrome-specific
   profile/extensions are needed or Ardia is unreachable before acting,
   (3) direct DevTools (CDP) via mcporter strictly as the last fallback,
-  (4) headless Playwright/Chromium only for clean-room E2E or multi-engine
-  viewport matrices. Preserve this ordering, the Ardia exit-2 mid-action
+  (4) headless Playwright only for clean-room E2E or viewport matrices,
+  covering Desktop + Mobile Chromium & WebKit. Preserve this ordering, the Ardia exit-2 mid-action
   verification rule, and the `## Route` section when refreshing. Did not import
   upstream's OpenClaw extension relay documentation or its `auto-allow.py`
   helper (it automatically clicks Chrome's "Allow remote debugging?" security

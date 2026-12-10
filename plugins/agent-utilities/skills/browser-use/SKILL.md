@@ -32,10 +32,11 @@ Config repair details live in `mcporter-config.md`.
    disk is not enough. In Codex, this is usually the `Chrome` or
    `Chrome [Internal]` plugin.
 3. **Direct Chrome DevTools (CDP) via mcporter** strictly as the last fallback.
-4. **Headless Playwright/Chromium** only for clean-room E2E suites or
-   multi-engine viewport matrices, never as a substitute for the signed-in
-   profile. Run it headless (`headless: true` / `--headless=new`); never launch
-   a headed window on the user's workstation.
+4. **Headless Playwright** only for clean-room E2E suites or viewport
+   matrices, never as a substitute for the signed-in profile. Cover **Desktop +
+   Mobile Chromium & WebKit** (four projects: desktop and mobile viewports on
+   each engine). Run every project headless (`headless: true` /
+   `--headless=new`); never launch a headed window on the user's workstation.
 
 **The ordering is the point.** Direct CDP attachment exposes the full
 real-profile tab set and can raise Chrome's blocking **Allow remote debugging?**
@@ -90,6 +91,14 @@ link, or callback URL is credential-equivalent: write it to a mode-0600 file and
 pass it by file reference so it never reaches shell history, process arguments,
 or captured tool output. The same form carries a multi-line JavaScript function
 without quoting or control-character errors.
+
+File reference does not stop the response from echoing the URL: Chrome DevTools
+`navigate_page` repeats the original URL in its output even after a redirect.
+For a credential-bearing URL, suppress the raw output
+(`mcporter call chrome-devtools.navigate_page url=@/tmp/target-url.txt >/dev/null`)
+and verify the result in a separate call with a non-sensitive signal, such as
+`evaluate_script` returning `document.title` or a `take_snapshot` DOM snapshot.
+Delete the URL file afterward.
 
 Other call mechanics worth knowing before a login flow:
 
