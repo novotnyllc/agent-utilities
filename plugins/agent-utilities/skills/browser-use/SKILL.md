@@ -82,7 +82,7 @@ If automation is unavailable, report the verification gap instead of silently sw
 arguments do:
 
 ```bash
-mcporter call chrome-devtools.navigate_page url=@/tmp/target-url.txt --output text
+mcporter call chrome-devtools.navigate_page url=@/tmp/target-url.txt --output text >/dev/null
 mcporter call chrome-devtools.evaluate_script function=@/tmp/probe.js --output json
 ```
 
@@ -96,9 +96,11 @@ File reference does not stop the response from echoing the URL: Chrome DevTools
 `navigate_page` repeats the original URL in its output even after a redirect.
 For a credential-bearing URL, suppress the raw output
 (`mcporter call chrome-devtools.navigate_page url=@/tmp/target-url.txt >/dev/null`)
-and verify the result in a separate call with a non-sensitive signal, such as
-`evaluate_script` returning `document.title` or a `take_snapshot` DOM snapshot.
-Delete the URL file afterward.
+and verify the result in a separate `evaluate_script` call that returns only a
+boolean for an expected signed-in UI element (for example
+`() => !!document.querySelector('[data-testid="account-menu"]')`). Do not use
+`take_snapshot` here: it echoes the current URL, which leaks callback tokens
+while they are still in the address bar. Delete the URL file afterward.
 
 Other call mechanics worth knowing before a login flow:
 
