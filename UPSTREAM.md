@@ -53,12 +53,19 @@ refreshing the skill.
   project roots without depending on one `~/Projects` layout.
 - Retained portable browser and 1Password routing while adapting generic
   service-account prompt isolation and root-only skill auditing.
-- `browser-use`: kept the native-browser-first / direct-DevTools-last route.
-  Did not import upstream's OpenClaw extension relay documentation or its
-  `auto-allow.py` helper (it automatically clicks Chrome's "Allow remote
-  debugging?" security prompt, which conflicts with this skill's rule never to
-  loop approvals). Carried forward the 60s/30s default timeout clarification
-  and the `mcporter daemon stop` recovery guidance.
+- `browser-use`: replaced upstream's native-browser-first route with an
+  Ardia-first route: (1) Ardia (`ardia browse`) background tabs when installed
+  and reachable, (2) Chrome's native browser tool when Chrome-specific
+  profile/extensions are needed or Ardia is unreachable before acting,
+  (3) direct DevTools (CDP) via mcporter strictly as the last fallback,
+  (4) headless Playwright/Chromium only for clean-room E2E or multi-engine
+  viewport matrices. Preserve this ordering, the Ardia exit-2 mid-action
+  verification rule, and the `## Route` section when refreshing. Did not import
+  upstream's OpenClaw extension relay documentation or its `auto-allow.py`
+  helper (it automatically clicks Chrome's "Allow remote debugging?" security
+  prompt, which conflicts with this skill's rule never to loop approvals).
+  Carried forward the 60s/30s default timeout clarification and the
+  `mcporter daemon stop` recovery guidance.
 - `frontend-design`: adopted upstream's trigger-oriented description.
 - `one-password`: upstream removed `skills/one-password` at `55a8735`
   ("remove private one-password workflow from public skills"). The local skill
