@@ -143,17 +143,22 @@ Check `ocx provider quota --refresh`, `swarm(action="models", all=True)`, and `c
 
 ### 3. Balance Gemini 4 Across Antigravity and OpenCode (`opencode run`)
 
-Include **OpenCode** as a first-class Gemini 4 execution lane alongside Antigravity whenever `opencode` is authenticated to `google-ai-plan` (expected active through at least **January 9, 2027** where Google AI Ultra is provisioned; always verify live at runtime rather than assuming availability or remaining quota):
+Include **OpenCode** as a first-class Gemini 4 execution lane alongside Antigravity whenever `opencode` is authenticated to `google-ai-plan` (expected active through at least **January 9, 2027** where Google AI Ultra is provisioned; always verify live at runtime rather than assuming availability or remaining quota) **and** the target repository's privacy/data-handling policy permits Google AI Ultra's terms — local authentication alone does not authorize sending private repository code to `google-ai-plan`:
 
 - **Preflight discovery:** Run `opencode auth list` and `opencode models` to confirm configured providers and live slugs (`google-ai-plan/<latest-neon-slug>`, `google-ai-plan/<latest-carbon-slug>`, `google-ai-plan/<latest-hydrogen-slug>`, or other configured providers). Treat remaining OpenCode quota headroom as unknown unless measured directly — `opencode auth list` verifies login/integration presence, not remaining capacity.
-- **Worker invocation & permission scoping:** Run from inside the target worktree with an explicit `-m <provider/model>#<variant>` matching the Builder Matrix effort (omit `#<variant>` only when the provider exposes no variant for that model) and `--archived` so scripted worker runs do not clutter interactive session lists. Because `--auto` auto-approves every permission not explicitly denied in OpenCode config (worker-brief text alone does not enforce permissions), pass `--auto` **only** when the worker's effective OpenCode permissions match its assignment (isolated write worktree vs. read-only). Add `--standalone` only when isolating from the shared `opencode service` daemon or when its loopback port is busy:
+- **Worker invocation & permission scoping:** Run from inside the target worktree with an explicit `-m <provider/model>#<variant>` matching the Builder Matrix effort (omit `#<variant>` only when the provider exposes no variant for that model) and `--archived` so scripted worker runs do not clutter interactive session lists. Ensure effective OpenCode permissions match the worker's assignment on **every** invocation — whether or not `--auto` is passed — preserving the boundary between isolated write worktrees and read-only assignments (including read-only `Neon` review sign-offs), since worker-brief prose alone does not enforce tool permissions and `--auto` auto-approves every permission not explicitly denied. Add `--standalone` only when isolating from the shared `opencode service` daemon or when its loopback port is busy:
 
 ```bash
+# Append loopback to NO_PROXY first so required outbound proxies stay intact:
+cd <worktree> && NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost" \
+  opencode run -m google-ai-plan/<latest-neon-slug>#high --archived "<worker brief>"
+
+# Only if a sandbox proxy still rejects loopback AND direct provider access is permitted:
 cd <worktree> && env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   NO_PROXY=127.0.0.1,localhost opencode run -m google-ai-plan/<latest-neon-slug>#high --archived "<worker brief>"
 ```
 
-- **Loopback hygiene:** `opencode run` talks to its local background service (`127.0.0.1`, inspectable via `opencode service status`) and may also route through local `ocx`; apply the same `NO_PROXY=127.0.0.1,localhost` / scoped proxy-unset discipline used for `ocx` when running inside sandboxed shells.
+- **Loopback hygiene:** `opencode run` talks to its local background service (`127.0.0.1`, inspectable via `opencode service status`) and may also route through local `ocx`; append loopback to `NO_PROXY` first and unset proxy variables only when the environment permits direct provider access and loopback is still blocked.
 - **Graceful fallback:** If `opencode models` does not list `google-ai-plan/*` (for example, if plan access ends or changes), route Gemini 4 turns back to Antigravity or any remaining live provider reported by `opencode models`.
 
 ### 4. `codex exec` & `ocx` Invocation Hygiene
