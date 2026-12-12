@@ -35,8 +35,8 @@ node --experimental-strip-types scripts/skill-cleaner.ts --root /path/to/skills 
 ```
 
 2. Read the report in this order:
-- `Skill Budget`: live Codex inventory, 2% budget, budgeted usage, and full-description pressure.
-- `Description candidates`: long descriptions where relaxed grammar saves prompt budget.
+- `Skill Budget`: CLI preview coverage, unresolved rows, estimated usage, and discovery budget.
+- `Description candidates`: source descriptions to shorten for hosts that include them.
 - `Duplicates`: same skill name or near-identical description/body across Codex, plugin cache, repo siblings, and personal skill roots.
 - `Unused candidates`: no recent user mention or actual `SKILL.md` read in recent agent logs.
 - `Root summary`: where skills came from and whether config marks them disabled.
@@ -49,12 +49,12 @@ node --experimental-strip-types scripts/skill-cleaner.ts --root /path/to/skills 
 
 ## Analyzer Notes
 
-- By default, `codex debug prompt-input` supplies the exact model-visible skill list, order, names, and aliased paths. `--no-live` forces the broader filesystem fallback.
+- By default, `codex debug prompt-input` supplies the CLI preview. It can differ from Desktop and excludes skills already omitted by Codex. Some previews report how many were omitted. Without a marker the count is unknown. For a Desktop audit, compare the actual thread’s skill list and render counts. Never infer full coverage from zero simulated omissions. `--no-live` forces the broader filesystem fallback.
 - The broad filesystem scan remains for duplicate, disabled, and archived-cache diagnostics; it is not treated as the loaded inventory.
-- The script mirrors Codex's model-visible line shape: `- name: description (file: path)`.
+- The preview accepts file rows and compact `- plugin:name [r0]` rows with or without descriptions. It counts the rendered description only. Source descriptions remain available for cleanup suggestions.
 - It applies Codex-like frontmatter rules: YAML frontmatter only, default name from parent dir, single-line sanitized `name` and `description`.
-- It follows Codex `core-skills/src/render.rs`: 2% of raw `context_window`, token cost `ceil(utf8_bytes / 4)`, then full descriptions -> equal description truncation -> omitted minimum lines. Alias-table line cost is included.
-- It reads `~/.codex/models_cache.json` for GPT-5.5 `context_window`; fallback is 272,000 tokens and 2%.
+- Estimate each row and root alias at `ceil(utf8_bytes / 4)` including its newline. Host-specific introductory text can shift the total. The simulation uses resolved rows. Check unresolved counts and raw preview costs separately.
+- The analyzer reads the model and `skills.max_context_tokens` from simple user settings in `~/.codex/config.toml` and the window from `~/.codex/models_cache.json`. Set `CODEX_HOME` to use a different configuration and cache directory. The fallback is 272,000 tokens and 2%. Use `--model`, `--context-tokens` or `--budget-percent` for project or profile overrides. An explicit percentage supersedes the fixed ceiling.
 - It scans only normal Codex/plugin/repo skill roots by default. Extra folders such as Dropbox archives are included only with `--root <path>`.
 - `--root-only` requires at least one `--root <path>`, disables live inventory, and scans only the supplied roots.
 - It realpath-dedupes roots, so symlinked roots do not create false duplicates.

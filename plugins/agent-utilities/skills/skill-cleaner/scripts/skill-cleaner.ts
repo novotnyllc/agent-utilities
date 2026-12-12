@@ -23,6 +23,8 @@ type Skill = {
   bodyKey: string;
   descKey: string;
   renderPath: string;
+  compactRoot?: string;
+  promptDescription?: string;
   order: number;
   live: boolean;
 };
@@ -62,6 +64,7 @@ type Budget = {
 };
 
 const home = os.homedir();
+const codexHome = path.resolve(process.env.CODEX_HOME || path.join(home, ".codex"));
 const scriptFile = fileURLToPath(import.meta.url);
 const scriptSkillRoot = path.resolve(path.dirname(scriptFile), "..");
 const args = new Set(process.argv.slice(2));
@@ -79,7 +82,8 @@ const json = args.has("--json");
 const includeAll = args.has("--all");
 const rootOnly = args.has("--root-only");
 const noLive = args.has("--no-live") || rootOnly;
-const model = argValue("--model", "gpt-5.5");
+const settings = configState();
+const model = argValue("--model", settings.model ?? "unknown");
 const budgetPercent = Number(argValue("--budget-percent", "2"));
 const contextTokensOverride = argValue("--context-tokens", "");
 const charsPerToken = Number(argValue("--chars-per-token", "4"));
@@ -139,7 +143,7 @@ function codexModelContext(modelName: string): {
   const override = numberArg(contextTokensOverride, 0);
   if (override > 0) return { tokens: override, source: "--context-tokens", effectivePercent: null };
 
-  const cache = path.join(home, ".codex/models_cache.json");
+  const cache = path.join(codexHome, "models_cache.json");
   if (exists(cache)) {
     try {
       const record = findModelRecord(JSON.parse(fs.readFileSync(cache, "utf8")), modelName);
@@ -155,7 +159,7 @@ function codexModelContext(modelName: string): {
     } catch {}
   }
 
-  return { tokens: 272_000, source: "fallback:gpt-5.5", effectivePercent: 95 };
+  return { tokens: 272_000, source: "fallback", effectivePercent: 95 };
 }
 
 function walkFiles(root: string, predicate: (file: string) => boolean, maxDepth = 8): string[] {
@@ -255,6 +259,7 @@ type LivePrompt = {
   prompt: string;
   roots: Map<string, string>;
   skillLines: string[];
+  omitted: number | null;
 };
 
 function findSkillsPrompt(value: unknown): string | null {
@@ -285,6 +290,7 @@ export function parseLiveSkillsPrompt(raw: string): LivePrompt {
 
   const roots = new Map<string, string>();
   const skillLines: string[] = [];
+  let omitted: number | null = null;
   let section = "";
   for (const line of prompt.split(/\r?\n/)) {
     if (line === "### Skill roots") {
@@ -295,7 +301,7 @@ export function parseLiveSkillsPrompt(raw: string): LivePrompt {
       section = "skills";
       continue;
     }
-    if (line === "### How to use skills") {
+    if (line.startsWith("#") || line === "</skills_instructions>") {
       section = "";
       continue;
     }
@@ -303,11 +309,13 @@ export function parseLiveSkillsPrompt(raw: string): LivePrompt {
       const match = /^- `(r\d+)` = `([^`]+)`$/.exec(line);
       if (match) roots.set(match[1]!, match[2]!);
     } else if (section === "skills" && line.startsWith("- ")) {
-      skillLines.push(line);
+      const marker = /^- (\d+) additional skills? omitted from this bounded skills list\.$/.exec(line);
+      if (marker) omitted = Number(marker[1]);
+      else skillLines.push(line);
     }
   }
-  if (skillLines.length === 0) throw new Error("Codex prompt output contained no skills");
-  return { prompt, roots, skillLines };
+  if (skillLines.length === 0 && omitted === null) throw new Error("Codex prompt output contained no skills");
+  return { prompt, roots, skillLines, omitted };
 }
 
 function livePrompt(): LivePrompt | null {
@@ -334,12 +342,16 @@ function resolveLivePath(locator: string, roots: Map<string, string>): string {
   return match ? path.join(roots.get(match[1]!) ?? match[1]!, match[2]!) : expandHome(locator);
 }
 
-function parseLiveSkills(live: LivePrompt): Skill[] {
+export function parseLiveSkills(live: LivePrompt): Skill[] {
   return live.skillLines.flatMap((line, order) => {
-    const match = /^- (\S+):(?: (.*?))? \(file: (.+)\)$/.exec(line);
-    if (!match) return [];
-    const name = match[1]!;
-    const renderPath = match[3]!;
+    const compact = /^- ([^\s:/\\]+(?::[^\s:/\\]+)?) \[(r\d+)\](?:: (.*))?$/.exec(line);
+    const standard = /^- (\S+):(?: (.*?))? \(file: (.+)\)$/.exec(line);
+    const name = compact?.[1] ?? standard?.[1];
+    if (!name) return [];
+    const baseName = name.split(":").at(-1)!;
+    const compactRoot = compact?.[2];
+    if (compactRoot && (!live.roots.has(compactRoot) || baseName === "." || baseName === "..")) return [];
+    const renderPath = compactRoot ? `${compactRoot}/${baseName}/SKILL.md` : standard![3]!;
     const file = resolveLivePath(renderPath, live.roots);
     if (!exists(file)) return [];
     const parsed = parseFrontmatter(file);
@@ -349,7 +361,6 @@ function parseLiveSkills(live: LivePrompt): Skill[] {
     const root = [...live.roots.values()]
       .filter((candidate) => realPath === candidate || realPath.startsWith(`${candidate}${path.sep}`))
       .sort((a, b) => b.length - a.length)[0] ?? path.dirname(file);
-    const baseName = name.split(":").at(-1) ?? name;
     return [{
       name,
       baseName,
@@ -368,6 +379,8 @@ function parseLiveSkills(live: LivePrompt): Skill[] {
       bodyKey: normalizeWords(parsed.body),
       descKey: normalizeWords(description),
       renderPath,
+      compactRoot,
+      promptDescription: (compact ? compact[3] : standard?.[2]) ?? "",
       order,
       live: true,
     }];
@@ -406,8 +419,9 @@ function jaccard(a: Set<string>, b: Set<string>): number {
 
 function skillRootScope(root: string): string {
   const normalized = root.split(path.sep).join("/");
-  if (normalized.includes("/.codex/plugins/cache")) return "codex-plugin";
-  if (normalized.includes("/.codex/skills")) return "codex";
+  const relative = path.relative(codexHome, root).split(path.sep).join("/");
+  if (relative === "plugins/cache" || relative.startsWith("plugins/cache/")) return "codex-plugin";
+  if (relative === "skills" || relative.startsWith("skills/")) return "codex";
   if (normalized.includes("/agent-scripts/skills")) return "agent-scripts";
   for (const plugin of ["agent-utilities", "railyard", "roundhouse"]) {
     if (normalized.includes(`/${plugin}/`) && normalized.includes("/skills")) return plugin;
@@ -418,10 +432,10 @@ function skillRootScope(root: string): string {
 }
 
 function deletePriority(skill: Skill): number {
-  if (skill.path.includes("/.codex/skills/.system/")) return 0;
-  if (skill.path.includes("/.codex/skills/") && !skill.realPath.includes("/agent-scripts/")) return 1;
-  if (skill.path.includes("/.codex/plugins/cache/") && !skill.path.includes("/plugin-install-")) return 2;
-  if (skill.path.includes("/.codex/plugins/cache/")) return 3;
+  if (skill.path.startsWith(path.join(codexHome, "skills/.system") + path.sep)) return 0;
+  if (skill.scope === "codex" && !skill.realPath.includes("/agent-scripts/")) return 1;
+  if (skill.scope === "codex-plugin" && !skill.path.includes("/plugin-install-")) return 2;
+  if (skill.scope === "codex-plugin") return 3;
   if (skill.realPath.includes("/agent-scripts/skills/")) return 4;
   if (skill.realPath.includes("/.agents/skills/")) return 5;
   return 6;
@@ -436,7 +450,7 @@ function preferredKeepSkill(list: Skill[]): Skill {
 }
 
 function displayPathPriority(skill: Skill): number {
-  if (skill.path.includes("/.codex/skills/agent-scripts/")) return 10;
+  if (skill.path.startsWith(path.join(codexHome, "skills/agent-scripts") + path.sep)) return 10;
   if (skill.path === skill.realPath) return 0;
   return 1;
 }
@@ -464,21 +478,25 @@ function disabledPluginMatches(disabledPlugin: string, pluginPrefix: string): bo
   return disabledPlugin === pluginPrefix || disabledPlugin.startsWith(`${pluginPrefix}@`);
 }
 
-function configState(): {
-  disabledPaths: Set<string>;
-  disabledNames: Set<string>;
-  disabledPlugins: Set<string>;
-} {
+export function configState(config = path.join(codexHome, "config.toml")) {
   const disabledPaths = new Set<string>();
   const disabledNames = new Set<string>();
   const disabledPlugins = new Set<string>();
-  const config = path.join(home, ".codex/config.toml");
-  if (!exists(config)) return { disabledPaths, disabledNames, disabledPlugins };
-  const lines = fs.readFileSync(config, "utf8").split(/\r?\n/);
-  let block = "";
+  const lines = exists(config) ? fs.readFileSync(config, "utf8").split(/\r?\n/) : [];
+  let model: string | undefined;
+  let maxTokens: number | undefined;
+  let block = "root";
   let currentPath = "";
   let currentName = "";
-  for (const line of lines) {
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (block === "root") model ??= /^model\s*=\s*["']([^"']+)["']/.exec(line)?.[1];
+    const limit = block === "root" ? /^skills\.max_context_tokens\s*=\s*([^\s#]+)/.exec(line)
+      : block === "skills" ? /^max_context_tokens\s*=\s*([^\s#]+)/.exec(line) : null;
+    if (limit) {
+      const value = Number(limit[1]!.replaceAll("_", ""));
+      if (Number.isSafeInteger(value) && value > 0) maxTokens = Math.min(10_000, value);
+    }
     const skillBlock = /^\[\[skills\.config\]\]/.test(line);
     const pluginBlock = /^\[plugins\."([^"]+)"\]/.exec(line);
     if (skillBlock) {
@@ -492,7 +510,7 @@ function configState(): {
       continue;
     }
     if (/^\[/.test(line)) {
-      block = "";
+      block = /^\[skills\]/.test(line) ? "skills" : "other";
       currentPath = "";
       currentName = "";
       continue;
@@ -510,7 +528,7 @@ function configState(): {
       disabledPlugins.add(block.slice("plugin:".length));
     }
   }
-  return { disabledPaths, disabledNames, disabledPlugins };
+  return { disabledPaths, disabledNames, disabledPlugins, model, maxTokens };
 }
 
 export function discoverRoots(
@@ -527,8 +545,8 @@ export function discoverRoots(
     ? suppliedRoots
     : [
         scriptSkillRoot,
-        path.join(home, ".codex/skills"),
-        path.join(home, ".codex/plugins/cache"),
+        path.join(codexHome, "skills"),
+        path.join(codexHome, "plugins/cache"),
         path.join(home, ".agents/skills"),
         path.join(home, ".claude/skills"),
         ...projectRoots.map((root) => path.join(root, "agent-scripts/skills")),
@@ -561,7 +579,7 @@ export function discoverRoots(
 }
 
 function discoverSkills(): Skill[] {
-  const { disabledPaths, disabledNames, disabledPlugins } = configState();
+  const { disabledPaths, disabledNames, disabledPlugins } = settings;
   const skillsByRealPath = new Map<string, Skill>();
   for (const root of discoverRoots()) {
     for (const file of walkFiles(root, (candidate) => path.basename(candidate) === "SKILL.md", 10)) {
@@ -610,17 +628,17 @@ function discoverSkills(): Skill[] {
 function recentLogFiles(): string[] {
   if (noLogs) return [];
   const files = new Set<string>();
-  const roots = [path.join(home, ".codex/sessions")];
+  const roots = [path.join(codexHome, "sessions")];
   if (deepLogs) {
     roots.push(
-      path.join(home, ".codex/archived_sessions"),
+      path.join(codexHome, "archived_sessions"),
       ...(process.env.AGENT_UTILITIES_LOG_ROOTS ?? "")
         .split(path.delimiter)
         .map(expandHome)
         .filter(Boolean),
     );
   }
-  const history = path.join(home, ".codex/history.jsonl");
+  const history = path.join(codexHome, "history.jsonl");
   if (exists(history)) files.add(history);
   for (const root of roots) {
     for (const file of walkRecentFiles(root, (candidate) => candidate.endsWith(".jsonl") || candidate.endsWith(".log"), 8)) {
@@ -886,7 +904,7 @@ function tokenCost(text: string): number {
 }
 
 function skillOrderRank(skill: Skill): number {
-  if (skill.path.includes("/.codex/skills/.system/")) return 0;
+  if (skill.path.startsWith(path.join(codexHome, "skills/.system") + path.sep)) return 0;
   if (skill.scope === "codex-plugin") return 1;
   if (skill.scope === "repo") return 2;
   return 3;
@@ -902,6 +920,9 @@ function orderedSkillsForBudget(skills: Skill[]): Skill[] {
 }
 
 function renderSkillLine(skill: Skill, description: string): string {
+  if (skill.compactRoot) {
+    return `- ${skill.name} [${skill.compactRoot}]${description ? `: ${description}` : ""}`;
+  }
   return description
     ? `- ${skill.name}: ${description} (file: ${skill.renderPath})`
     : `- ${skill.name}: (file: ${skill.renderPath})`;
@@ -932,7 +953,7 @@ function extraDescriptionCosts(skill: Skill): number[] {
   let prefixBytes = 0;
   for (const char of skill.description) {
     prefixBytes += Buffer.byteLength(char, "utf8");
-    const renderedBytes = minimumBytes + prefixBytes + 1;
+    const renderedBytes = minimumBytes + prefixBytes + (skill.compactRoot ? 2 : 1);
     costs.push(Math.ceil(renderedBytes / 4) - minimumCost);
   }
   return costs;
@@ -1034,7 +1055,7 @@ function codexBudgetedSkillCost(skills: Skill[], budgetTokens: number): {
   };
 }
 
-function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
+export function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
   const context = codexModelContext(model);
   const tokenRatio = numberArg(String(charsPerToken), 4);
   const percent = numberArg(String(budgetPercent), 2);
@@ -1042,12 +1063,13 @@ function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
   const effectiveContextTokens = context.effectivePercent
     ? Math.floor(context.tokens * (context.effectivePercent / 100))
     : null;
-  const budgetTokens = Math.floor(context.tokens * (percent / 100));
+  const fixed = args.has("--budget-percent") ? undefined : settings.maxTokens;
+  const budgetTokens = fixed ?? Math.floor(context.tokens * (percent / 100));
   const effectiveBudgetTokens = effectiveContextTokens
-    ? Math.floor(effectiveContextTokens * (percent / 100))
+    ? fixed ?? Math.floor(effectiveContextTokens * (percent / 100))
     : null;
   const codexCost = codexBudgetedSkillCost(
-    skills,
+    skills.map(skill => skill.promptDescription === undefined ? skill : { ...skill, description: skill.promptDescription }),
     Math.max(1, budgetTokens - metadataOverheadTokens),
   );
   const fullTokens = codexCost.fullTokens + metadataOverheadTokens;
@@ -1059,7 +1081,7 @@ function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
     contextSource: context.source,
     effectivePercent: context.effectivePercent,
     effectiveContextTokens,
-    budgetPercent: percent,
+    budgetPercent: fixed ? 100 * fixed / context.tokens : percent,
     budgetTokens,
     effectiveBudgetTokens,
     renderedLineChars,
@@ -1117,6 +1139,17 @@ function liveMetadataOverhead(live: LivePrompt | null): number {
   );
 }
 
+function previewStats(live: LivePrompt, resolved: Skill[]) {
+  return {
+    omitted: live.omitted,
+    rows: live.skillLines.length,
+    compactRows: resolved.filter(skill => skill.compactRoot).length,
+    unresolvedRows: live.skillLines.length - resolved.length,
+    rowTokens: live.skillLines.reduce((sum, line) => sum + lineTokenCost(line), 0),
+    aliasTokens: liveMetadataOverhead(live),
+  };
+}
+
 function usageForSkill(usage: Map<string, Usage>, skill: Skill): Usage {
   return usage.get(skill.realPath) ?? { dollar: 0, fileRead: 0, text: 0 };
 }
@@ -1149,13 +1182,19 @@ function render(
     .slice(0, 80);
   const totalLineChars = considered.reduce((sum, skill) => sum + skill.lineChars, 0);
   const totalDescChars = considered.reduce((sum, skill) => sum + skill.descChars, 0);
-  const budget = skillBudget(considered, liveMetadataOverhead(live));
+  const budget = skillBudget(considered, includeAll ? 0 : liveMetadataOverhead(live));
   const lines: string[] = [];
   lines.push("# Skill Cleaner Report", "");
   lines.push(`generated: ${new Date().toISOString()}`);
   lines.push(`months: ${months}`);
   lines.push(`inventory_source: ${live ? "codex debug prompt-input" : "filesystem fallback"}`);
-  lines.push(`skills: ${discovered.length} discovered, ${selected.length} live, ${considered.length} considered`);
+  if (live) {
+    const preview = previewStats(live, selected);
+    lines.push(`cli_preview: ${preview.rows} rows, ${preview.compactRows} resolved compact, ${preview.unresolvedRows} unresolved`);
+    lines.push(`cli_preview_tokens: ${preview.rowTokens} rows + ${preview.aliasTokens} root aliases`);
+    lines.push(`cli_reported_omissions: ${preview.omitted ?? "unknown"}. Desktop coverage may differ.`);
+  }
+  lines.push(`skills: ${discovered.length} discovered, ${selected.length} selected, ${considered.length} considered`);
   lines.push(`description_chars: ${totalDescChars}`);
   lines.push(`rendered_line_chars: ${totalLineChars}`);
   lines.push(`log_files_scanned: ${logFiles.length}`, "");
@@ -1164,27 +1203,28 @@ function render(
   lines.push(`model: ${budget.model}`);
   lines.push(`context_tokens: ${formatNumber(budget.contextTokens)}`);
   lines.push(`context_source: ${budget.contextSource}`);
-  lines.push(`${budget.budgetPercent}%_budget_tokens: ${formatNumber(budget.budgetTokens)}`);
+  lines.push(`budget_tokens: ${formatNumber(budget.budgetTokens)} (${budget.budgetPercent.toFixed(2)}% of context)`);
   lines.push(`codex_cost_rule: ceil(utf8_bytes / ${budget.charsPerToken})`);
-  lines.push(`unbudgeted_full_tokens: ${formatNumber(budget.unbudgetedFullTokens)}`);
+  lines.push(`considered_row_and_alias_tokens: ${formatNumber(budget.unbudgetedFullTokens)}`);
   lines.push(`minimum_no_description_tokens: ${formatNumber(budget.minimumTokens)}`);
   lines.push(`budgeted_tokens_used: ${formatNumber(budget.budgetedTokens)}`);
-  lines.push(`used_of_2%_budget: ${formatOnePct(budget.budgetedBudgetUsedRatio)}`);
-  lines.push(`unbudgeted_used_of_2%_budget: ${formatOnePct(budget.unbudgetedBudgetUsedRatio)}`);
+  lines.push(`used_of_budget: ${formatOnePct(budget.budgetedBudgetUsedRatio)}`);
+  lines.push(`unbudgeted_used_of_budget: ${formatOnePct(budget.unbudgetedBudgetUsedRatio)}`);
   lines.push(`used_of_context: ${formatOnePct(budget.budgetedContextUsedRatio)}`);
-  lines.push(`remaining_2%_budget_tokens: ${formatNumber(budget.remainingBudgetTokens)}`);
+  lines.push(`remaining_budget_tokens: ${formatNumber(budget.remainingBudgetTokens)}`);
   lines.push(`included_skills_after_budget: ${budget.includedSkills}`);
-  lines.push(`omitted_skills_after_budget: ${budget.omittedSkills}`);
+  lines.push(`simulated_omissions_from_considered_skills: ${budget.omittedSkills}`);
   lines.push(`truncated_description_chars: ${formatNumber(budget.truncatedDescriptionChars)}`);
   if (budget.effectiveContextTokens && budget.effectiveBudgetTokens && budget.remainingEffectiveBudgetTokens != null) {
     lines.push(`effective_context_tokens: ${formatNumber(budget.effectiveContextTokens)} (${budget.effectivePercent}%)`);
-    lines.push(`effective_2%_budget_tokens: ${formatNumber(budget.effectiveBudgetTokens)}`);
-    lines.push(`used_of_effective_2%_budget: ${formatOnePct(budget.effectiveBudgetUsedRatio ?? 0)}`);
-    lines.push(`remaining_effective_2%_budget_tokens: ${formatNumber(budget.remainingEffectiveBudgetTokens)}`);
+    lines.push(`effective_budget_tokens: ${formatNumber(budget.effectiveBudgetTokens)}`);
+    lines.push(`used_of_effective_budget: ${formatOnePct(budget.effectiveBudgetUsedRatio ?? 0)}`);
+    lines.push(`remaining_effective_budget_tokens: ${formatNumber(budget.remainingEffectiveBudgetTokens)}`);
   }
   lines.push("");
 
   lines.push("## Description Candidates", "");
+  if (live && !includeAll) lines.push("Source descriptions are only a savings opportunity when the host renders them.", "");
   for (const skill of longDescriptions) {
     lines.push(`- ${skill.name}`);
     lines.push(`  path: ${skill.path}`);
@@ -1247,17 +1287,18 @@ function main(): void {
   const skills = discoverSkills();
   const live = livePrompt();
   const liveSkills = live ? parseLiveSkills(live) : [];
-  const selectedSkills = liveSkills.length > 0
+  const selectedSkills = live
     ? liveSkills
     : skills.filter((skill) => skill.enabled || includeAll);
   const logFiles = recentLogFiles();
   const usage = scanUsage([...skills, ...liveSkills], logFiles);
   const consideredSkills = includeAll ? skills : selectedSkills;
-  const budget = skillBudget(consideredSkills, liveMetadataOverhead(live));
+  const budget = skillBudget(consideredSkills, includeAll ? 0 : liveMetadataOverhead(live));
   const output = json
     ? JSON.stringify({
         skills,
         selectedSkills,
+        preview: live ? previewStats(live, selectedSkills) : null,
         inventorySource: live ? "codex debug prompt-input" : "filesystem fallback",
         usage: Object.fromEntries(usage),
         logFiles,
