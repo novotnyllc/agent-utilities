@@ -65,8 +65,11 @@ refreshing the skill.
   helper (it automatically clicks Chrome's "Allow remote debugging?" security
   prompt, which conflicts with this skill's rule never to loop approvals).
   Carried forward the 60s/30s default timeout clarification and the
-  `mcporter daemon stop` recovery guidance.
-- `frontend-design`: adopted upstream's trigger-oriented description.
+  `mcporter daemon stop` recovery guidance. The local skill also allows
+  authorized recordings as evidence for timing, motion, and sound.
+- `frontend-design`: retained upstream's trigger-oriented description and license.
+  The local guidance follows product conventions, gives designers room to choose
+  an appropriate direction, and asks for verification of the rendered interaction.
 - `one-password`: upstream removed `skills/one-password` at `55a8735`
   ("remove private one-password workflow from public skills"). The local skill
   is already a generalized, environment-driven adaptation and is retained as a

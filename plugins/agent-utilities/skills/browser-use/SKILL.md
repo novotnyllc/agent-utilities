@@ -54,6 +54,18 @@ For a rendered-browser bug, prove behavior through the real profile (Ardia or
 Chrome). Treat `curl`, source inspection, API checks, and isolated test
 browsers as supporting evidence, not substitutes for live UI proof.
 
+## Evidence over time
+
+For bugs involving motion, timing, or sound, use the shortest relevant clip
+if the session supports inspecting it and the capture and analysis route is
+authorized. Prefer an existing recording. Limit capture to the target and
+keep unrelated tabs, conversations, and credentials out. Follow the same
+browser route and focus rules. If the clip cannot be captured or inspected on
+an authorized route, use permitted screenshots or ordered frames for motion
+and existing transcripts for speech. Report what the fallback cannot verify,
+such as audio quality. Keep DOM, tests, or measurements for the pass/fail
+checks they can establish.
+
 ## Typical Flow (CDP via mcporter)
 
 These commands apply to route 3. For Ardia, follow its skill. List pages, select only a shared target, snapshot before acting, and use fresh
