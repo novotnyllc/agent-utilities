@@ -6,10 +6,13 @@ import test from "node:test";
 
 import {
   compactDescription,
+  configState,
   discoverRoots,
+  parseLiveSkills,
   parseLiveSkillsPrompt,
   plainLogSkillReads,
   referencedSkillPaths,
+  skillBudget,
   usageEvidence,
 } from "./skill-cleaner.ts";
 
@@ -40,10 +43,52 @@ test("parses Codex skill roots and model-visible lines", () => {
   ]);
 
   const parsed = parseLiveSkillsPrompt(raw);
+  assert.equal(parsed.omitted, null);
   assert.equal(parsed.roots.get("r0"), "/tmp/skills");
   assert.deepEqual(parsed.skillLines, [
     "- demo: Demo work. (file: r0/demo/SKILL.md)",
   ]);
+});
+
+test("resolves mixed compact and file rows and charges only visible descriptions", (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-cleaner-preview-"));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rows = [
+    "- tools:demo [r10]",
+    "- plain [r10]: A café",
+    "- tools:old: (file: r10/old/SKILL.md)",
+    "- legacy: Short (file: r10/legacy/SKILL.md)",
+  ];
+  for (const name of ["demo", "plain", "old", "legacy"]) {
+    fs.mkdirSync(path.join(root, name));
+    fs.writeFileSync(path.join(root, name, "SKILL.md"), "---\ndescription: Longer source description\n---\nBody");
+  }
+  const prompt = parseLiveSkillsPrompt(JSON.stringify([
+    ["<skills_instructions>", "### Skill roots", `- \`r10\` = \`${root}\``, "### Available skills",
+      ...rows, "- unknown [r99]", "- ../demo [r10]",
+      "- 12 additional skills omitted from this bounded skills list.", "</skills_instructions>", "- plain [r10]"].join("\n"),
+  ]));
+  assert.equal(prompt.skillLines.length, 6);
+  assert.equal(prompt.omitted, 12);
+  const skills = parseLiveSkills(prompt);
+  assert.deepEqual(skills.map(s => s.name), ["tools:demo", "plain", "tools:old", "legacy"]);
+  assert.equal(skills[0]!.path, path.join(root, "demo", "SKILL.md"));
+  assert.equal(skills[0]!.description, "Longer source description");
+  assert.deepEqual(skills.map(s => s.promptDescription), ["", "A café", "", "Short"]);
+  assert.equal(skillBudget(skills).unbudgetedFullTokens,
+    rows.reduce((sum, row) => sum + Math.ceil(Buffer.byteLength(row + "\n") / 4), 0));
+});
+
+test("reads user model and capped skill limits without taking profile settings", (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-cleaner-settings-"));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "config.toml");
+  fs.writeFileSync(file, 'model = "test"\n[skills]\nmax_context_tokens = +6_500 # ceiling\n[profiles.dev]\nmodel = "other"');
+  const settings = configState(file);
+  assert.equal(settings.model, "test");
+  assert.equal(settings.maxTokens, 6500);
+  fs.writeFileSync(file, "skills.max_context_tokens = 12_000");
+  assert.equal(configState(file).maxTokens, 10000);
 });
 
 test("compacts prose into a readable trigger phrase", () => {
