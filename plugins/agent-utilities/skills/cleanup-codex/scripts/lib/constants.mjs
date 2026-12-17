@@ -52,8 +52,10 @@ export const DESKTOP_OPEN_TURN_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const DESKTOP_LATEST_THREADS = 20;
 // Rows read from the thread table; a full page still inside the window is unknown.
 export const DESKTOP_THREAD_QUERY_LIMIT = 500;
-// Bytes read from the end of each rollout to find its last turn.
+// Bytes first read from the end of each rollout to find its last turn. A cut
+// tail with no turn boundary is read again four times larger, up to the cap.
 export const DESKTOP_ROLLOUT_TAIL_BYTES = 256 * 1024;
+export const DESKTOP_ROLLOUT_MAX_TAIL_BYTES = 64 * 1024 * 1024;
 
 // The relaunch watchdog: how long it waits for the quit to land, how long it
 // waits after that for the recycle's own relaunch, and its shorter window

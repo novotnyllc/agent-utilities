@@ -1,6 +1,6 @@
 ---
 name: cleanup-codex
-description: Diagnose and recover macOS Codex app-servers under descriptor pressure — read-only inspect, two-pass recycle of a detached server (native daemon restart) or of the ChatGPT/Codex desktop app, and snapshot-bound reaping of leftover processes.
+description: Inspect and recycle macOS ChatGPT and Codex app-servers, refresh stale MCP tools after a turn, and clean up leftover processes.
 ---
 
 # Cleanup Codex
@@ -25,6 +25,24 @@ control socket, plus the launchd `maxfiles` limit GUI apps inherit. A GUI server
 under descriptor pressure gets a recommendation to recycle the desktop app.
 Warnings describe pressure only; thresholds are tunable (`--fd-count-warn`,
 `--highest-fd-warn`, `--age-hours-warn`, `--descendant-warn`).
+
+## Refresh stale MCP tools
+
+After an MCP server or its config changes, use the app's supported MCP reload
+where it offers one. If a new session still shows stale tools, restart the
+app's own app-server; the app stays open:
+
+```bash
+RS() { node "$SKILL_DIR/scripts/restart-app-servers.mjs" "$@"; }
+RS                          # dry run: what would be restarted, and why not now
+RS --apply --after-turn     # from a chat inside the app: once every turn has ended
+RS --apply                  # from a terminal outside the app
+```
+
+It signals only the app's own bundled app-server, refuses while any turn is
+open or activity cannot be read, and relies on the app to start the
+replacement. Afterwards check the receipt it names and the tool list in a new
+session. Details: [references/restart-app-servers.md](references/restart-app-servers.md).
 
 ## Recycle
 

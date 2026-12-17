@@ -613,8 +613,18 @@ function activityFixture({
       handles.delete(fd);
     },
   };
-  return { calls, reads, read: () => readDesktopActivity({ runner, fsApi, serverPid: 13125, nowMs: NOW }) };
+  return { calls, reads, read: (extra = {}) => readDesktopActivity({ runner, fsApi, serverPid: 13125, nowMs: NOW, ...extra }) };
 }
+
+test("desktop activity newer than busyWithinMs answers without reading rollouts", () => {
+  const fixture = activityFixture();
+  const activity = fixture.read({ busyWithinMs: 3_600_000 });
+  assert.equal(activity.complete, true);
+  assert.equal(activity.latestActivityMs, NOW - 3_000_000);
+  assert.deepEqual(fixture.reads, []);
+  assert.ok(!fixture.calls.some((call) => call[0] === "/usr/bin/lsappinfo"));
+  assert.equal(activityFixture().read({ busyWithinMs: 60_000 }).frontmostBundleId, "com.apple.Terminal");
+});
 
 test("desktop activity reads the newest state database beside the server's open Codex databases", () => {
   // Thermos r2 #1: the live server holds only logs and queue open.
