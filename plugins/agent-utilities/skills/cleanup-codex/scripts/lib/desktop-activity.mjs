@@ -10,6 +10,7 @@ import path from "node:path";
 import {
   DESKTOP_LATEST_THREADS,
   DESKTOP_OPEN_TURN_WINDOW_MS,
+  DESKTOP_ROLLOUT_MAX_TAIL_BYTES,
   DESKTOP_ROLLOUT_TAIL_BYTES,
   DESKTOP_THREAD_QUERY_LIMIT,
   LSAPPINFO,
@@ -72,7 +73,6 @@ export function readTurn(text, { partial = false } = {}) {
   const unterminated = !text.endsWith("\n") && lines.at(-1)?.trim();
   let boundary = null;
   let openedAtMs = null;
-  let events = 0;
   const pending = new Set();
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
@@ -85,7 +85,6 @@ export function readTurn(text, { partial = false } = {}) {
       if (unterminated && index === lines.length - 1) return { state: "open", openedAtMs };
       return { state: "unknown", openedAtMs: null };
     }
-    events += 1;
     const payload = event?.payload;
     if (event?.type === "event_msg" && TURN_STARTS.has(payload?.type)) {
       boundary = "open";
@@ -103,20 +102,33 @@ export function readTurn(text, { partial = false } = {}) {
   }
   if (pending.size || boundary === "open") return { state: "open", openedAtMs };
   if (boundary === "closed") return { state: "closed", openedAtMs: null };
-  // No turn boundary: a whole file never ran a turn; a cut tail cannot tell.
-  return { state: partial && events ? "unknown" : "closed", openedAtMs: null };
+  // No turn boundary: a whole file never ran a turn; a cut tail cannot tell,
+  // even with no whole event in it (it may sit inside one long record).
+  return { state: partial ? "unknown" : "closed", openedAtMs: null };
 }
 
-function readRolloutTail(fsApi, rollout) {
-  const length = Math.min(rollout.size, DESKTOP_ROLLOUT_TAIL_BYTES);
+function readRolloutTail(fsApi, rollout, bytes) {
+  const length = Math.min(rollout.size, bytes);
   const start = rollout.size - length;
   const fd = fsApi.openSync(rollout.path, "r");
   try {
     const buffer = Buffer.alloc(length);
     const read = fsApi.readSync(fd, buffer, 0, length, start);
-    return { text: buffer.subarray(0, read).toString("utf8"), partial: start > 0 };
+    // A short read is a truncated tail, which the caller treats as unknown.
+    if (read !== length) throw new Error("rollout-short-read");
+    return { text: buffer.toString("utf8"), partial: start > 0 };
   } finally {
     fsApi.closeSync(fd);
+  }
+}
+
+// A long turn can write more than one tail since its start, so a cut tail
+// with no boundary is read further back; past the cap it stays unknown.
+export function readRolloutTurn(fsApi, rollout) {
+  for (let bytes = DESKTOP_ROLLOUT_TAIL_BYTES; ; bytes *= 4) {
+    const tail = readRolloutTail(fsApi, rollout, bytes);
+    const turn = readTurn(tail.text, { partial: tail.partial });
+    if (turn.state !== "unknown" || !tail.partial || bytes >= DESKTOP_ROLLOUT_MAX_TAIL_BYTES) return turn;
   }
 }
 
@@ -146,7 +158,14 @@ export function stateDatabaseIn(located, fsApi = fs) {
 // is the directory of the Codex databases the selected server holds open.
 // Anything that cannot be read or tied to the server leaves `complete` false
 // with an `unknown` code, which counts as busy.
-export function readDesktopActivity({ runner = defaultRunner, serverPid, fsApi = fs, nowMs = Date.now() } = {}) {
+// A caller that counts writes newer than `busyWithinMs` as busy anyway gets
+// that answer without the rollout and frontmost reads, flagged `recentWrite`
+// so it can never be mistaken for idle later. `latestOnly` always
+// stops there: its `openTurns` and frontmost app are not read, so only the
+// newest write may be relied on.
+export function readDesktopActivity({
+  runner = defaultRunner, serverPid, fsApi = fs, nowMs = Date.now(), busyWithinMs = null, latestOnly = false,
+} = {}) {
   const activity = {
     complete: false,
     unknown: null,
@@ -214,11 +233,15 @@ export function readDesktopActivity({ runner = defaultRunner, serverPid, fsApi =
     }
   }
   activity.latestActivityMs = latest;
+  if (latestOnly || (Number.isFinite(busyWithinMs) && nowMs - latest < busyWithinMs)) {
+    activity.complete = true;
+    activity.recentWrite = !latestOnly;
+    return activity;
+  }
   for (const rollout of rollouts) {
     let turn;
     try {
-      const tail = readRolloutTail(fsApi, rollout);
-      turn = readTurn(tail.text, { partial: tail.partial });
+      turn = readRolloutTurn(fsApi, rollout);
     } catch {
       turn = { state: "unknown" };
     }
