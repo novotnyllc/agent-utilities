@@ -475,7 +475,9 @@ export function runHandoff(token, deps) {
     const at = deps.now();
     reasons = [...new Set(handoff.targets.flatMap((target) => gate(deps, { ...target }, readActivity(deps, target, at, true), NO_PROCESSES, at)))];
     if (!reasons.length) {
-      const { result } = restartAppServers({ apply: true, host: handoff.host, expected: handoff.targets, deadlineMs: deadline }, deps);
+      const { result } = restartAppServers({
+        apply: true, host: handoff.host, expected: handoff.targets, deadlineMs: deadline, platform: deps.platform,
+      }, deps);
       const { mutationAttempted, missingEvidence } = result.verification;
       if (mutationAttempted || !missingEvidence.includes("desktop-busy")) {
         return finish(result.status === "healthy" ? "restarted" : result.status, { result });
@@ -500,6 +502,8 @@ export function defaultRestartDeps({ runner = defaultRunner, uid = callerUid(), 
   return {
     uid,
     selfPid: process.pid,
+    // The handoff's platform check uses this, never a receipt or argv value.
+    platform: process.platform,
     timing: RESTART_TIMING,
     collectInventory: () => collectMacOSInventory({ runner, platform: "darwin" }),
     readIdentity: (pid) => collectExactProcessIdentity(pid, { runner }),

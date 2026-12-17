@@ -75,6 +75,7 @@ function harness({
   const deps = {
     uid: 501,
     selfPid: 9001,
+    platform: "darwin",
     timing: { quietMs: 30_000, turnWaitMs: 60_000, respawnMs: 10_000, pollMs: 1_000, handoffPollMs: 15_000 },
     collectInventory: () => inventory({
       processes: [...processes.values()].map((item) => ({ ...item })),
