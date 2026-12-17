@@ -73,7 +73,6 @@ export function readTurn(text, { partial = false } = {}) {
   const unterminated = !text.endsWith("\n") && lines.at(-1)?.trim();
   let boundary = null;
   let openedAtMs = null;
-  let events = 0;
   const pending = new Set();
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
@@ -86,7 +85,6 @@ export function readTurn(text, { partial = false } = {}) {
       if (unterminated && index === lines.length - 1) return { state: "open", openedAtMs };
       return { state: "unknown", openedAtMs: null };
     }
-    events += 1;
     const payload = event?.payload;
     if (event?.type === "event_msg" && TURN_STARTS.has(payload?.type)) {
       boundary = "open";
@@ -161,7 +159,8 @@ export function stateDatabaseIn(located, fsApi = fs) {
 // Anything that cannot be read or tied to the server leaves `complete` false
 // with an `unknown` code, which counts as busy.
 // A caller that counts writes newer than `busyWithinMs` as busy anyway gets
-// that answer without the rollout and frontmost reads. `latestOnly` always
+// that answer without the rollout and frontmost reads, flagged `recentWrite`
+// so it can never be mistaken for idle later. `latestOnly` always
 // stops there: its `openTurns` and frontmost app are not read, so only the
 // newest write may be relied on.
 export function readDesktopActivity({
@@ -236,6 +235,7 @@ export function readDesktopActivity({
   activity.latestActivityMs = latest;
   if (latestOnly || (Number.isFinite(busyWithinMs) && nowMs - latest < busyWithinMs)) {
     activity.complete = true;
+    activity.recentWrite = !latestOnly;
     return activity;
   }
   for (const rollout of rollouts) {

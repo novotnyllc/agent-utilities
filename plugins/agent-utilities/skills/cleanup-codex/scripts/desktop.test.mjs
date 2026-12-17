@@ -620,6 +620,7 @@ test("desktop activity newer than busyWithinMs answers without reading rollouts"
   const fixture = activityFixture();
   const activity = fixture.read({ busyWithinMs: 3_600_000 });
   assert.equal(activity.complete, true);
+  assert.equal(activity.recentWrite, true);
   assert.equal(activity.latestActivityMs, NOW - 3_000_000);
   assert.deepEqual(fixture.reads, []);
   assert.ok(!fixture.calls.some((call) => call[0] === "/usr/bin/lsappinfo"));

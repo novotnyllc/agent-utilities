@@ -134,23 +134,27 @@ function exactlyPresent(expected, readIdentity, fields) {
     && identityDifferences(expected, observation.identity, fields).length === 0;
 }
 
-// The server's Codex activity: a full read (open turns, rollouts), or with
-// `latestOnly` just the newest write. Recent writes short-circuit either.
-function readActivity(deps, target, latestOnly = false) {
+// The server's Codex activity at evaluation time `at`: a full read (open
+// turns, rollouts), or with `latestOnly` just the newest write. Recent writes
+// short-circuit either. One `at` per pass, fixed before its first read, is
+// shared with `gate`, so a write after it is busy and a probe's own run time
+// cannot age a recent write into quiet.
+function readActivity(deps, target, at, latestOnly = false) {
   try {
-    return deps.readDesktopActivity({ serverPid: target.server.pid, nowMs: deps.now(), busyWithinMs: deps.timing.quietMs, latestOnly });
+    return deps.readDesktopActivity({ serverPid: target.server.pid, nowMs: at, busyWithinMs: deps.timing.quietMs, latestOnly });
   } catch {
     return null;
   }
 }
 
-// The turn gate: unknown activity, an open turn, recent writes or a recent
-// server child is busy. The app stays open, so its being frontmost does not
-// matter.
-function gate(deps, target, activity, inventory) {
+// The turn gate at `at`: unknown activity, an open turn, recent writes or a
+// recent server child is busy, and so is a full read that stopped early on
+// a recent write. The app stays open, so its being frontmost does not matter.
+function gate(deps, target, activity, inventory, at) {
   const reasons = desktopBusyReasons({
-    activity, inventory, serverPid: target.server.pid, bundleId: null, nowMs: deps.now(), idleMs: deps.timing.quietMs,
+    activity, inventory, serverPid: target.server.pid, bundleId: null, nowMs: at, idleMs: deps.timing.quietMs,
   });
+  if (activity?.recentWrite && !reasons.includes("codex-activity-recent")) reasons.push("codex-activity-recent");
   target.gate = {
     reasons,
     unknown: activity?.complete ? null : activity?.unknown ?? "desktop-activity-unavailable",
@@ -262,15 +266,16 @@ const ADVICE = {
 // signal follows its own check at once. Replacements are awaited after.
 function restartLocked(deps, result, txn, deadlineMs) {
   const targets = result.hosts;
+  const at = deps.now();
   for (const target of targets) {
-    if (gate(deps, target, readActivity(deps, target), NO_PROCESSES).length) refuse("desktop-busy");
+    if (gate(deps, target, readActivity(deps, target, at), NO_PROCESSES, at).length) refuse("desktop-busy");
   }
-  const latest = targets.map((target) => readActivity(deps, target, true));
+  const latest = targets.map((target) => readActivity(deps, target, at, true));
   const inventory = deps.collectInventory();
   const again = findDesktopServers(inventory, { uid: deps.uid, now: deps.now() });
   const selected = again.hosts.filter((entry) => targets.some((target) => target.bundlePath === entry.bundlePath));
   if (again.gap || selected.some((entry) => entry.reasons.length) || !sameTargets(selected, targets)) refuse("restart-target-changed");
-  if (targets.some((target, index) => gate(deps, target, latest[index], inventory).length)) refuse("desktop-busy");
+  if (targets.some((target, index) => gate(deps, target, latest[index], inventory, at).length)) refuse("desktop-busy");
   const chain = processAncestry(deps.selfPid, new Map((inventory.processes ?? []).map((record) => [record.pid, record])));
   if (!chain || targets.some((target) => chain.includes(target.server.pid))) refuse("restart-inside-app-server");
   if (Number.isFinite(deadlineMs) && deps.now() >= deadlineMs) refuse("handoff-deadline-passed");
@@ -309,8 +314,9 @@ export function restartAppServers(options, deps) {
   const result = emptyResult(options.apply ? "apply" : "dry-run");
   if (!options.apply) {
     try {
+      const at = deps.now();
       const { inventory, inside } = plan(deps, options, result);
-      const busy = result.hosts.filter((target) => gate(deps, target, readActivity(deps, target), inventory).length);
+      const busy = result.hosts.filter((target) => gate(deps, target, readActivity(deps, target, at), inventory, at).length);
       if (inside) result.advice.push("this process runs under a target app-server; from inside the app use --apply --after-turn");
       result.status = busy.length ? "refused" : "healthy";
       if (busy.length) result.verification.missingEvidence.push("desktop-busy");
@@ -466,7 +472,8 @@ export function runHandoff(token, deps) {
       || !exactlyPresent(target.server, deps.readIdentity, SERVER_FIELDS)
     ));
     if (changed) return finish("skipped-target-changed");
-    reasons = [...new Set(handoff.targets.flatMap((target) => gate(deps, { ...target }, readActivity(deps, target, true), NO_PROCESSES)))];
+    const at = deps.now();
+    reasons = [...new Set(handoff.targets.flatMap((target) => gate(deps, { ...target }, readActivity(deps, target, at, true), NO_PROCESSES, at)))];
     if (!reasons.length) {
       const { result } = restartAppServers({ apply: true, host: handoff.host, expected: handoff.targets, deadlineMs: deadline }, deps);
       const { mutationAttempted, missingEvidence } = result.verification;

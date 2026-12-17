@@ -239,6 +239,28 @@ test("a running app without an app-server is reported, not skipped", () => {
   assert.equal(restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, deps).exitCode, EXIT_CODES.healthy);
 });
 
+test("a write just inside the quiet window stays busy however long the probe runs", () => {
+  // The reader stops early on a 29.9 s old write; the probe itself takes 200 ms.
+  const probing = (fixture, flagged) => (context) => {
+    fixture.deps.sleep(200);
+    return { complete: true, latestActivityMs: context.nowMs - 29_900, openTurns: [], recentWrite: flagged && !context.latestOnly };
+  };
+  // Unflagged, only the shared evaluation time keeps it busy.
+  for (const [apply, flagged] of [[true, true], [false, true], [true, false], [false, false]]) {
+    const fixture = {};
+    Object.assign(fixture, harness({ activity: (context) => probing(fixture, flagged)(context) }));
+    const { result, exitCode } = restartAppServers({ host: "chatgpt", apply, platform: "darwin" }, fixture.deps);
+    assert.equal(exitCode, EXIT_CODES.refused, apply + " " + flagged);
+    assert.deepEqual(result.verification.missingEvidence, ["desktop-busy"]);
+    assert.ok(result.hosts[0].gate.reasons.includes("codex-activity-recent"));
+    assert.deepEqual(fixture.calls.signals, []);
+  }
+  // A write after the pass began is busy too, even when not flagged.
+  const later = harness({ activity: (context, now) => ({ ...IDLE, latestActivityMs: context.latestOnly ? now + 5 : IDLE.latestActivityMs }) });
+  assert.deepEqual(restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, later.deps).result.verification.missingEvidence, ["desktop-busy"]);
+  assert.deepEqual(later.calls.signals, []);
+});
+
 test("a caller under the target server must use the after-turn handoff", () => {
   const { deps, calls } = harness({ selfParent: 671 });
   const applied = restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, deps);
