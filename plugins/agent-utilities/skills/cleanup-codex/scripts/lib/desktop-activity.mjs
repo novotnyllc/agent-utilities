@@ -104,8 +104,9 @@ export function readTurn(text, { partial = false } = {}) {
   }
   if (pending.size || boundary === "open") return { state: "open", openedAtMs };
   if (boundary === "closed") return { state: "closed", openedAtMs: null };
-  // No turn boundary: a whole file never ran a turn; a cut tail cannot tell.
-  return { state: partial && events ? "unknown" : "closed", openedAtMs: null };
+  // No turn boundary: a whole file never ran a turn; a cut tail cannot tell,
+  // even with no whole event in it (it may sit inside one long record).
+  return { state: partial ? "unknown" : "closed", openedAtMs: null };
 }
 
 function readRolloutTail(fsApi, rollout, bytes) {
@@ -115,7 +116,9 @@ function readRolloutTail(fsApi, rollout, bytes) {
   try {
     const buffer = Buffer.alloc(length);
     const read = fsApi.readSync(fd, buffer, 0, length, start);
-    return { text: buffer.subarray(0, read).toString("utf8"), partial: start > 0 };
+    // A short read is a truncated tail, which the caller treats as unknown.
+    if (read !== length) throw new Error("rollout-short-read");
+    return { text: buffer.toString("utf8"), partial: start > 0 };
   } finally {
     fsApi.closeSync(fd);
   }
@@ -158,8 +161,12 @@ export function stateDatabaseIn(located, fsApi = fs) {
 // Anything that cannot be read or tied to the server leaves `complete` false
 // with an `unknown` code, which counts as busy.
 // A caller that counts writes newer than `busyWithinMs` as busy anyway gets
-// that answer without the rollout and frontmost reads.
-export function readDesktopActivity({ runner = defaultRunner, serverPid, fsApi = fs, nowMs = Date.now(), busyWithinMs = null } = {}) {
+// that answer without the rollout and frontmost reads. `latestOnly` always
+// stops there: its `openTurns` and frontmost app are not read, so only the
+// newest write may be relied on.
+export function readDesktopActivity({
+  runner = defaultRunner, serverPid, fsApi = fs, nowMs = Date.now(), busyWithinMs = null, latestOnly = false,
+} = {}) {
   const activity = {
     complete: false,
     unknown: null,
@@ -227,7 +234,7 @@ export function readDesktopActivity({ runner = defaultRunner, serverPid, fsApi =
     }
   }
   activity.latestActivityMs = latest;
-  if (Number.isFinite(busyWithinMs) && nowMs - latest < busyWithinMs) {
+  if (latestOnly || (Number.isFinite(busyWithinMs) && nowMs - latest < busyWithinMs)) {
     activity.complete = true;
     return activity;
   }

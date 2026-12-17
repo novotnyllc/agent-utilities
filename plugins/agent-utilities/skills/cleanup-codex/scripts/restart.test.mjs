@@ -65,6 +65,7 @@ const UNKNOWN = { complete: false, unknown: "desktop-rollout-unreadable", openTu
 
 function harness({
   selfParent, respawn = true, respawnPid = null, respawnStart = null, extraServer = false, ignoreTerm = false, activity = () => IDLE, readIdentity = null,
+  lateEvidence = [], writeReceipt = null,
 } = {}) {
   const processes = world({ selfParent });
   const calls = { signals: [], lock: 0, receipts: [], spawned: [] };
@@ -78,7 +79,7 @@ function harness({
     collectInventory: () => inventory({
       processes: [...processes.values()].map((item) => ({ ...item })),
       descriptors: Object.fromEntries(SERVERS.map((pid) => [pid, { complete: true, count: 10, highest: 12 }])
-        .concat([...processes.keys()].filter((pid) => pid >= 20_000 || pid === respawnPid).map((pid) => [pid, { complete: true, count: 10, highest: 12 }]))),
+        .concat([...processes.keys()].filter((pid) => (pid >= 20_000 && !(lateEvidence.includes(pid) && !calls.signals.length)) || pid === respawnPid).map((pid) => [pid, { complete: true, count: 10, highest: 12 }]))),
       controlSockets: { complete: true, items: [{ path: "/tmp/codex/app-server-control.sock", ownerPid: 900 }] },
     }),
     readIdentity: readIdentity ?? ((pid) => {
@@ -105,7 +106,11 @@ function harness({
     now: () => clock,
     lock: { acquire: () => { calls.lock += 1; return () => {}; } },
     receiptDirectory: () => "/private/receipts",
-    writeReceipt: (file, receipt) => { calls.receipts.push(structuredClone(receipt)); files.set(file, structuredClone(receipt)); },
+    writeReceipt: (file, receipt) => {
+      writeReceipt?.(receipt);
+      calls.receipts.push(structuredClone(receipt));
+      files.set(file, structuredClone(receipt));
+    },
     readReceipt: (file) => structuredClone(files.get(file)),
     spawnHandoff: (token) => { calls.spawned.push(token); return { pid: 4242 }; },
   };
@@ -188,6 +193,52 @@ test("a stale or ambiguous replacement is not a refresh", () => {
   }
 });
 
+test("work that starts while other hosts are probed stops every signal", () => {
+  // A write lands on ChatGPT's home after its full read, seen by the final latest-write read.
+  const late = harness({ activity: (context, now) => (context.latestOnly && context.serverPid === 671 ? { ...IDLE, latestActivityMs: now } : IDLE) });
+  let outcome = restartAppServers({ host: "all", apply: true, platform: "darwin" }, late.deps);
+  assert.deepEqual(outcome.result.verification.missingEvidence, ["desktop-busy"]);
+  assert.deepEqual(late.calls.signals, []);
+  // A remote proxy attaches to ChatGPT's server while Codex is probed.
+  let proxied = null;
+  proxied = harness({ activity: (context) => {
+    if (!context.latestOnly && context.serverPid === 810) proxied.processes.set(990, record(990, 671, "/usr/bin/ssh", "/usr/bin/ssh -L 9000:localhost:9000 host"));
+    return IDLE;
+  } });
+  outcome = restartAppServers({ host: "all", apply: true, platform: "darwin" }, proxied.deps);
+  assert.deepEqual(outcome.result.verification.missingEvidence, ["restart-target-changed"]);
+  assert.deepEqual(proxied.calls.signals, []);
+  // A second eligible server appears in the final process list.
+  let doubled = null;
+  doubled = harness({ activity: (context) => {
+    if (!context.latestOnly) doubled.processes.set(20_500, { ...doubled.processes.get(671), pid: 20_500, startTime: new Date(NOW).toISOString() });
+    return IDLE;
+  } });
+  outcome = restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, doubled.deps);
+  assert.deepEqual(outcome.result.verification.missingEvidence, ["restart-target-changed"]);
+  assert.deepEqual(doubled.calls.signals, []);
+});
+
+test("a server born before the signal is never the replacement, even in the same second", () => {
+  // 20500 exists before the signal but its evidence is incomplete until after it.
+  let fixture = null;
+  fixture = harness({ respawn: false, lateEvidence: [20_500] });
+  fixture.processes.set(20_500, { ...fixture.processes.get(671), pid: 20_500, startTime: new Date(NOW).toISOString() });
+  const { result, exitCode } = restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, fixture.deps);
+  assert.equal(exitCode, EXIT_CODES.failed);
+  assert.equal(result.hosts[0].outcome.status, "replacement-not-fresh");
+});
+
+test("a running app without an app-server is reported, not skipped", () => {
+  const { deps, processes, calls } = harness();
+  processes.delete(810);
+  const all = restartAppServers({ host: "all", apply: true, platform: "darwin" }, deps);
+  assert.deepEqual(all.result.verification.missingEvidence, ["server-not-found"]);
+  assert.match(all.result.advice[0], /^codex: no app-server to restart.*quit and reopen/);
+  assert.deepEqual(calls.signals, []);
+  assert.equal(restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, deps).exitCode, EXIT_CODES.healthy);
+});
+
 test("a caller under the target server must use the after-turn handoff", () => {
   const { deps, calls } = harness({ selfParent: 671 });
   const applied = restartAppServers({ host: "chatgpt", apply: true, platform: "darwin" }, deps);
@@ -265,10 +316,31 @@ test("the handoff skips a target that changed and times out while busy or unknow
     assert.equal(runHandoff(busy.handoff, busy.deps).status, "skipped-busy-timeout");
     assert.deepEqual(busy.calls.signals, []);
   }
+  const unclaimed = scheduled({ writeReceipt: (receipt) => { if (receipt.status === "running") throw new Error("EACCES"); } });
+  assert.equal(runHandoff(unclaimed.handoff, unclaimed.deps).status, "receipt-claim-failed");
+  assert.deepEqual(unclaimed.calls.signals, []);
+  const unrecorded = scheduled({ writeReceipt: (receipt) => { if (receipt.status === "restarted") throw new Error("ENOSPC"); } });
+  assert.equal(runHandoff(unrecorded.handoff, unrecorded.deps).status, "receipt-write-failed");
   const forged = scheduled();
   assert.equal(runHandoff({ ...forged.handoff, receipt: "/tmp/elsewhere/restart-x.json" }, forged.deps).status, "invalid-handoff");
   assert.equal(runHandoff({ ...forged.handoff, nonce: "0".repeat(32) }, forged.deps).status, "invalid-handoff");
   assert.deepEqual(forged.calls.signals, []);
+});
+
+test("the handoff deadline counts from the receipt and is rechecked before acting", () => {
+  const late = scheduled();
+  late.deps.sleep(60_000);
+  assert.equal(runHandoff(late.handoff, late.deps).status, "skipped-busy-timeout");
+  assert.deepEqual(late.calls.signals, []);
+  let polls = 0;
+  const overslept = scheduled({ activity: () => (polls++ ? IDLE : OPEN) });
+  overslept.deps.timing = { ...overslept.deps.timing, turnWaitMs: 10_000, handoffPollMs: 15_000 };
+  assert.equal(runHandoff(overslept.handoff, overslept.deps).status, "skipped-busy-timeout");
+  assert.deepEqual(overslept.calls.signals, []);
+  const expired = harness();
+  const { result } = restartAppServers({ host: "chatgpt", apply: true, platform: "darwin", deadlineMs: NOW - 1 }, expired.deps);
+  assert.deepEqual(result.verification.missingEvidence, ["handoff-deadline-passed"]);
+  assert.deepEqual(expired.calls.signals, []);
 });
 
 test("the handoff is one detached process with no stdio, and receipts are private", () => {
@@ -316,6 +388,19 @@ test("a long turn past the first rollout tail still reads as open or closed", ()
       assert.ok(fs.statSync(file).size > 512 * 1024);
       assert.equal(readRolloutTurn(fs, { path: file, size: fs.statSync(file).size }).state, state);
     }
+    // One record longer than the first tail: the read widens until it finds the turn start.
+    const longCall = JSON.stringify({ type: "response_item", payload: { type: "function_call", call_id: "big", arguments: "y".repeat(300_000) } });
+    const output = JSON.stringify({ type: "response_item", payload: { type: "function_call_output", call_id: "big" } });
+    for (const [name, lines] of [["long-open", [event("task_started"), longCall]], ["long-answered", [event("task_started"), longCall, output]]]) {
+      const file = path.join(directory, name + ".jsonl");
+      fs.writeFileSync(file, lines.join("\n") + "\n");
+      assert.equal(readRolloutTurn(fs, { path: file, size: fs.statSync(file).size }).state, "open", name);
+    }
+    // A short read is never taken as the tail.
+    const file = path.join(directory, "long-open.jsonl");
+    const shortFs = { ...fs, openSync: fs.openSync, closeSync: fs.closeSync, readSync: (fd, buffer, offset, length, position) => fs.readSync(fd, buffer, offset, length - 1, position) };
+    assert.throws(() => readRolloutTurn(shortFs, { path: file, size: fs.statSync(file).size }), /rollout-short-read/);
+    assert.throws(() => readRolloutTurn(fs, { path: file, size: fs.statSync(file).size + 10 }), /rollout-short-read/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

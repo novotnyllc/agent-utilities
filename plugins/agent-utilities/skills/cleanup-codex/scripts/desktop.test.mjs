@@ -624,6 +624,9 @@ test("desktop activity newer than busyWithinMs answers without reading rollouts"
   assert.deepEqual(fixture.reads, []);
   assert.ok(!fixture.calls.some((call) => call[0] === "/usr/bin/lsappinfo"));
   assert.equal(activityFixture().read({ busyWithinMs: 60_000 }).frontmostBundleId, "com.apple.Terminal");
+  const latest = activityFixture();
+  assert.equal(latest.read({ latestOnly: true }).latestActivityMs, NOW - 3_000_000);
+  assert.deepEqual(latest.reads, []);
 });
 
 test("desktop activity reads the newest state database beside the server's open Codex databases", () => {
@@ -765,6 +768,9 @@ test("rollout turn state reads turns and tool calls from the tail", () => {
   assert.equal(state(line("session_meta", {}) + line("response_item", { type: "compaction" })), "closed");
   // A cut tail with no turn boundary cannot tell.
   assert.equal(state("cut-line\n" + line("response_item", { type: "message" }), { partial: true }), "unknown");
+  // A cut tail inside one long record has no whole event, and still cannot tell.
+  assert.equal(state("x".repeat(1_000) + "\n", { partial: true }), "unknown");
+  assert.equal(state("x".repeat(1_000), { partial: true }), "unknown");
   // A line still being written means the rollout is being written.
   assert.equal(state(CLOSED_TURN + '{"type":"event_msg","pay'), "open");
   assert.equal(state(CLOSED_TURN + "{broken\n" + line("event_msg", { type: "task_complete" })), "unknown");

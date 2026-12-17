@@ -19,7 +19,7 @@ import { EXIT_CODES, MAIN_APP_BUNDLE } from "./lib/constants.mjs";
 import { desktopBusyReasons, readDesktopActivity } from "./lib/desktop-activity.mjs";
 import { desktopServerEvidenceGap, processAncestry, readBundleIdentifier } from "./lib/desktop.mjs";
 import { hookStateDirectory } from "./lib/hook-receipts.mjs";
-import { classifyInventory, collectExactProcessIdentity, collectMacOSInventory } from "./lib/inventory.mjs";
+import { classifyInventory, collectExactProcessIdentity, collectMacOSInventory, mainAppBundlePath } from "./lib/inventory.mjs";
 import {
   CleanupRefusal,
   REVALIDATED_IDENTITY_FIELDS,
@@ -108,6 +108,12 @@ export function findDesktopServers(inventory, { uid, now = Date.now() }) {
     if (reasons.length) entry.skipped.push({ pid: server.pid, reasons });
     else entry.candidates.push(pick(server, SERVER_FIELDS));
   }
+  // A running app with no qualifying server is reported, never skipped silently.
+  for (const record of processes) {
+    const bundlePath = mainAppBundlePath(record.executable);
+    if (!bundlePath || record.uid !== uid || hosts.has(bundlePath)) continue;
+    hosts.set(bundlePath, { kind: hostKind(bundlePath), bundlePath, host: pick(record, SERVER_FIELDS), reasons: [], candidates: [], skipped: [] });
+  }
   for (const entry of hosts.values()) {
     if (processes.filter((record) => record.executable === entry.host.executable).length !== 1) entry.reasons.push("host-ambiguous");
     if (entry.candidates.length !== 1) entry.reasons.push(entry.candidates.length ? "server-ambiguous" : "server-not-found");
@@ -128,31 +134,33 @@ function exactlyPresent(expected, readIdentity, fields) {
     && identityDifferences(expected, observation.identity, fields).length === 0;
 }
 
-// The turn gate: the activity of the server's Codex home, then the process
-// tree. Unknown activity, an open turn, recent writes or a new server child
-// is busy. The app stays open, so its being frontmost does not matter. When
-// activity alone is busy, a lazy process list is not collected.
-function turnGate(deps, target, inventorySource) {
-  const nowMs = deps.now();
-  const idleMs = deps.timing.quietMs;
-  let activity = null;
+// The server's Codex activity: a full read (open turns, rollouts), or with
+// `latestOnly` just the newest write. Recent writes short-circuit either.
+function readActivity(deps, target, latestOnly = false) {
   try {
-    activity = deps.readDesktopActivity({ serverPid: target.server.pid, nowMs, busyWithinMs: idleMs });
-  } catch {}
-  const activityBusy = !activity?.complete || activity.openTurns?.length > 0 || nowMs - activity.latestActivityMs < idleMs;
-  let inventory = null;
-  try {
-    inventory = typeof inventorySource !== "function" ? inventorySource : activityBusy ? { processes: [] } : inventorySource();
-  } catch {}
-  const reasons = desktopBusyReasons({ activity, inventory, serverPid: target.server.pid, bundleId: null, nowMs, idleMs });
+    return deps.readDesktopActivity({ serverPid: target.server.pid, nowMs: deps.now(), busyWithinMs: deps.timing.quietMs, latestOnly });
+  } catch {
+    return null;
+  }
+}
+
+// The turn gate: unknown activity, an open turn, recent writes or a recent
+// server child is busy. The app stays open, so its being frontmost does not
+// matter.
+function gate(deps, target, activity, inventory) {
+  const reasons = desktopBusyReasons({
+    activity, inventory, serverPid: target.server.pid, bundleId: null, nowMs: deps.now(), idleMs: deps.timing.quietMs,
+  });
   target.gate = {
     reasons,
     unknown: activity?.complete ? null : activity?.unknown ?? "desktop-activity-unavailable",
     // Thread ids only: titles stay out of output and receipts.
     openThreads: (activity?.openTurns ?? []).map((turn) => turn.threadId ?? null),
   };
-  return { reasons, inventory };
+  return reasons;
 }
+
+const NO_PROCESSES = Object.freeze({ processes: [] });
 
 function emptyResult(mode) {
   return {
@@ -184,8 +192,11 @@ function plan(deps, options, result) {
     return { ...entry, bundleId };
   });
   if (!hosts.length) refuse("desktop-host-not-running");
-  const ineligible = result.hosts.find((entry) => entry.reasons.length);
-  if (ineligible) refuse(ineligible.reasons[0]);
+  const ineligible = result.hosts.filter((entry) => entry.reasons.length);
+  for (const entry of ineligible) {
+    result.advice.push(entry.kind + ": no app-server to restart (" + entry.reasons.join(", ") + "); quit and reopen the app, or choose another --host");
+  }
+  if (ineligible.length) refuse(ineligible[0].reasons[0]);
   const chain = processAncestry(deps.selfPid, new Map((inventory.processes ?? []).map((record) => [record.pid, record])));
   return { inventory, inside: !chain || result.hosts.some((entry) => chain.includes(entry.server.pid)) };
 }
@@ -201,7 +212,7 @@ function sameTargets(planned, expected) {
 // One look at the host after the signal. Only a single, verified server
 // that started at or after the signal, under the same host birth with no
 // ambiguity, is a refresh.
-function replacementState(deps, target, signalAtMs) {
+function replacementState(deps, target, signalAtMs, before) {
   if (!exactlyPresent(target.host, deps.readIdentity, REVALIDATED_IDENTITY_FIELDS)) return { status: "host-exited" };
   const oldState = observeBirth(target.server, deps.readIdentity);
   if (oldState === "present") return { status: "old-server-survived" };
@@ -215,17 +226,19 @@ function replacementState(deps, target, signalAtMs) {
   if (entry.reasons.length || identityDifferences(entry.host, target.host, SERVER_FIELDS).length) {
     return { status: "replacement-ambiguous" };
   }
-  // ps start times have one-second resolution.
-  if (Date.parse(entry.server.startTime) < Math.floor(signalAtMs / 1000) * 1000) return { status: "replacement-not-fresh" };
+  // Any birth seen before the signal is not a replacement, and ps start
+  // times have one-second resolution.
+  if (before.has(entry.server.pid + "@" + entry.server.startTime)
+    || Date.parse(entry.server.startTime) < Math.floor(signalAtMs / 1000) * 1000) return { status: "replacement-not-fresh" };
   if (!exactlyPresent(entry.server, deps.readIdentity, SERVER_FIELDS)) return { status: "replacement-unverified" };
   return { status: "restarted", server: entry.server };
 }
 
-function awaitReplacement(deps, target) {
+function awaitReplacement(deps, target, before) {
   const signalAtMs = Date.parse(target.signalled.at);
   const deadline = deps.now() + deps.timing.respawnMs;
   for (;;) {
-    const outcome = replacementState(deps, target, signalAtMs);
+    const outcome = replacementState(deps, target, signalAtMs, before);
     if (["restarted", "host-exited"].includes(outcome.status) || deps.now() >= deadline) return outcome;
     deps.sleep(deps.timing.pollMs);
   }
@@ -242,22 +255,26 @@ const ADVICE = {
   "host-exited": "the app itself exited; reopen it",
 };
 
-// Under the mutation lock. Every selected host is re-derived and gated
-// before the first signal, so one busy peer stops them all. Exact
-// identities are read last, after the slow activity reads, and each
+// Under the mutation lock. Every selected host passes the full activity
+// read first, so one busy peer stops them all. After those slow reads come
+// the latest writes once more and one final process list, reclassified,
+// that every signal relies on. Exact identities are read last, and each
 // signal follows its own check at once. Replacements are awaited after.
-function restartLocked(deps, result, txn) {
+function restartLocked(deps, result, txn, deadlineMs) {
   const targets = result.hosts;
-  const again = findDesktopServers(deps.collectInventory(), { uid: deps.uid, now: deps.now() });
+  for (const target of targets) {
+    if (gate(deps, target, readActivity(deps, target), NO_PROCESSES).length) refuse("desktop-busy");
+  }
+  const latest = targets.map((target) => readActivity(deps, target, true));
+  const inventory = deps.collectInventory();
+  const again = findDesktopServers(inventory, { uid: deps.uid, now: deps.now() });
   const selected = again.hosts.filter((entry) => targets.some((target) => target.bundlePath === entry.bundlePath));
   if (again.gap || selected.some((entry) => entry.reasons.length) || !sameTargets(selected, targets)) refuse("restart-target-changed");
-  let inventory = null;
-  for (const target of targets) {
-    if (turnGate(deps, target, () => (inventory ??= deps.collectInventory())).reasons.length) refuse("desktop-busy");
-  }
-  inventory ??= deps.collectInventory();
+  if (targets.some((target, index) => gate(deps, target, latest[index], inventory).length)) refuse("desktop-busy");
   const chain = processAncestry(deps.selfPid, new Map((inventory.processes ?? []).map((record) => [record.pid, record])));
   if (!chain || targets.some((target) => chain.includes(target.server.pid))) refuse("restart-inside-app-server");
+  if (Number.isFinite(deadlineMs) && deps.now() >= deadlineMs) refuse("handoff-deadline-passed");
+  const before = new Set((inventory.processes ?? []).map((record) => record.pid + "@" + record.startTime));
   for (const target of targets) {
     try {
       if (!exactlyPresent(target.host, deps.readIdentity, REVALIDATED_IDENTITY_FIELDS)
@@ -279,7 +296,7 @@ function restartLocked(deps, result, txn) {
     }
   }
   for (const target of targets.filter((item) => item.signalled && !item.outcome)) {
-    target.outcome = awaitReplacement(deps, target);
+    target.outcome = awaitReplacement(deps, target, before);
     if (target.outcome.status !== "restarted") {
       txn.fail(target.outcome.status);
       result.advice.push(target.kind + ": " + ADVICE[target.outcome.status]);
@@ -293,7 +310,7 @@ export function restartAppServers(options, deps) {
   if (!options.apply) {
     try {
       const { inventory, inside } = plan(deps, options, result);
-      const busy = result.hosts.filter((target) => turnGate(deps, target, inventory).reasons.length);
+      const busy = result.hosts.filter((target) => gate(deps, target, readActivity(deps, target), inventory).length);
       if (inside) result.advice.push("this process runs under a target app-server; from inside the app use --apply --after-turn");
       result.status = busy.length ? "refused" : "healthy";
       if (busy.length) result.verification.missingEvidence.push("desktop-busy");
@@ -311,7 +328,7 @@ export function restartAppServers(options, deps) {
       if (planned.inside) refuse("restart-inside-app-server");
       return planned;
     },
-    mutate: (_planned, txn) => restartLocked(deps, result, txn),
+    mutate: (_planned, txn) => restartLocked(deps, result, txn, options.deadlineMs),
   });
 }
 
@@ -378,7 +395,8 @@ export function scheduleAfterTurn(options, deps) {
     const targets = result.hosts.map(({ kind, bundlePath, host, server }) => ({ kind, bundlePath, host, server }));
     const handoff = { host: options.host, targets };
     const nonce = randomBytes(16).toString("hex");
-    deps.writeReceipt(file, { schema: RESTART_RECEIPT_SCHEMA, status: "waiting", nonce, updatedAt: new Date(deps.now()).toISOString(), handoff });
+    const createdAt = new Date(deps.now()).toISOString();
+    deps.writeReceipt(file, { schema: RESTART_RECEIPT_SCHEMA, status: "waiting", nonce, createdAt, updatedAt: createdAt, handoff });
     result.receipt = file;
     let child = null;
     try {
@@ -407,10 +425,12 @@ function validTargets(handoff) {
 
 /**
  * The detached handoff. It acts only on a private, still-waiting receipt
- * whose nonce matches, and claims it at once so the same token cannot run
- * twice. Then it waits (bounded) for every target's turn gate to clear,
- * skips if a target was replaced meanwhile, runs the same locked restart,
- * and records the outcome in the receipt.
+ * whose nonce matches, and must claim it (dropping the nonce, so the same
+ * token cannot run twice) before anything else. It waits on the cheap
+ * latest-write read until every target is quiet, then runs the locked
+ * restart, which does the full reads; a busy refusal there waits on. The
+ * deadline counts from the receipt's creation. Every outcome is written to
+ * the receipt, and a failed write is itself a failure.
  */
 export function runHandoff(token, deps) {
   const file = token?.receipt;
@@ -420,35 +440,43 @@ export function runHandoff(token, deps) {
   try {
     stored = deps.readReceipt(file);
   } catch {}
+  const createdMs = Date.parse(stored?.createdAt ?? "");
   if (stored?.schema !== RESTART_RECEIPT_SCHEMA || stored.status !== "waiting" || stored.nonce !== token.nonce
-    || !validTargets(stored.handoff)) return { status: "invalid-handoff" };
+    || !Number.isFinite(createdMs) || !validTargets(stored.handoff)) return { status: "invalid-handoff" };
   const handoff = stored.handoff;
-  const record = (status, extra = {}) => {
+  const write = (status, extra) => {
     try {
       deps.writeReceipt(file, {
-        schema: RESTART_RECEIPT_SCHEMA, status, updatedAt: new Date(deps.now()).toISOString(), handoffPid: deps.selfPid, handoff, ...extra,
+        schema: RESTART_RECEIPT_SCHEMA, status, createdAt: stored.createdAt, updatedAt: new Date(deps.now()).toISOString(),
+        handoffPid: deps.selfPid, handoff, ...extra,
       });
-    } catch {}
-    return { status, ...extra };
+      return true;
+    } catch {
+      return false;
+    }
   };
-  record("running");
-  const deadline = deps.now() + deps.timing.turnWaitMs;
+  const finish = (status, extra = {}) => (write(status, extra) ? { status, ...extra } : { status: "receipt-write-failed", outcome: status, ...extra });
+  if (!write("running", {})) return { status: "receipt-claim-failed" };
+  const deadline = createdMs + deps.timing.turnWaitMs;
+  let reasons = [];
   for (;;) {
+    if (deps.now() >= deadline) return finish("skipped-busy-timeout", { reasons });
     const changed = handoff.targets.some((target) => (
       !exactlyPresent(target.host, deps.readIdentity, REVALIDATED_IDENTITY_FIELDS)
       || !exactlyPresent(target.server, deps.readIdentity, SERVER_FIELDS)
     ));
-    if (changed) return record("skipped-target-changed");
-    let inventory = null;
-    const reasons = [...new Set(handoff.targets.flatMap((target) => (
-      turnGate(deps, { ...target }, () => (inventory ??= deps.collectInventory())).reasons
-    )))];
-    if (!reasons.length) break;
-    if (deps.now() >= deadline) return record("skipped-busy-timeout", { reasons });
+    if (changed) return finish("skipped-target-changed");
+    reasons = [...new Set(handoff.targets.flatMap((target) => gate(deps, { ...target }, readActivity(deps, target, true), NO_PROCESSES)))];
+    if (!reasons.length) {
+      const { result } = restartAppServers({ apply: true, host: handoff.host, expected: handoff.targets, deadlineMs: deadline }, deps);
+      const { mutationAttempted, missingEvidence } = result.verification;
+      if (mutationAttempted || !missingEvidence.includes("desktop-busy")) {
+        return finish(result.status === "healthy" ? "restarted" : result.status, { result });
+      }
+      reasons = [...new Set(result.hosts.flatMap((target) => target.gate?.reasons ?? []))];
+    }
     deps.sleep(deps.timing.handoffPollMs);
   }
-  const { result } = restartAppServers({ apply: true, host: handoff.host, expected: handoff.targets }, deps);
-  return record(result.status === "healthy" ? "restarted" : result.status, { result });
 }
 
 export function spawnDetached(token, { spawnProcess = spawn, execPath = process.execPath } = {}) {
@@ -469,7 +497,7 @@ export function defaultRestartDeps({ runner = defaultRunner, uid = callerUid(), 
     collectInventory: () => collectMacOSInventory({ runner, platform: "darwin" }),
     readIdentity: (pid) => collectExactProcessIdentity(pid, { runner }),
     readBundleIdentifier: (bundlePath) => readBundleIdentifier(runner, bundlePath),
-    readDesktopActivity: ({ serverPid, nowMs, busyWithinMs }) => readDesktopActivity({ runner, serverPid, nowMs, busyWithinMs }),
+    readDesktopActivity: (context) => readDesktopActivity({ runner, ...context }),
     signal: signalExactPid,
     sleep: sleepSync,
     now: () => Date.now(),
