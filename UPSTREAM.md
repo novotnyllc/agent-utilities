@@ -12,9 +12,10 @@ only when an imported path changes.
 The agent-scripts imports were most recently reviewed against:
 
 - Repository: `https://github.com/steipete/agent-scripts`
-- Commit: `35c46c647a6448face3dae580e0502816b164e54` (`browser-use`, `frontend-design`, `one-password`);
-  `create-cli`, `instruments-profiling`, `native-app-performance`, and
-  `skill-cleaner` are unchanged since `dc4f583a2c1a6f3a93e81a972eee89f59aca32f7`
+- Commit: `cbf57c4069235ad4e0a14704f741d02c31c89868` (`native-app-performance`, `skill-cleaner`);
+  `browser-use`, `frontend-design`, and `one-password` were reviewed at
+  `35c46c647a6448face3dae580e0502816b164e54`; `create-cli` and `instruments-profiling`
+  are unchanged since `dc4f583a2c1a6f3a93e81a972eee89f59aca32f7`
 - License: MIT
 
 The thermos family and delivery/orchestration skills live in
@@ -85,3 +86,10 @@ refreshing the skill.
   refuses to send unless ChatGPT shows readable selected-model evidence. Added
   a version-guarded note to the consult section; the minimum installed version
   stays 0.20.3 and the GPT-6 Pro flow keeps `select`.
+- `native-app-performance` (refresh to `cbf57c4`): adopted upstream's half-open
+  `__TEXT` range, CSV output, and the new `test_top_hotspots.py`; the local copy was
+  identical to the previous upstream.
+- `skill-cleaner` (refresh to `cbf57c4`): adopted upstream's `--chars-per-token`
+  handling across the whole estimate, the `addRoot` helper, and its new CLI test,
+  while keeping the local root discovery, compact-row cost adjustment, and
+  budget computation.
