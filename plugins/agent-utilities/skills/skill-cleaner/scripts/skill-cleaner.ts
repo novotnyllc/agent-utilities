@@ -1064,7 +1064,7 @@ export function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget
     ? fixed ?? Math.floor(effectiveContextTokens * (percent / 100))
     : null;
   const codexCost = codexBudgetedSkillCost(
-    skills.map(skill => skill.promptDescription === undefined ? skill : { ...skill, description: skill.promptDescription }),
+    skills.map(skill => skill.promptDescription === undefined ? skill : { ...skill, description: skill.promptDescription, descChars: [...skill.promptDescription].length }),
     Math.max(1, budgetTokens - metadataOverheadTokens),
   );
   const fullTokens = codexCost.fullTokens + metadataOverheadTokens;
