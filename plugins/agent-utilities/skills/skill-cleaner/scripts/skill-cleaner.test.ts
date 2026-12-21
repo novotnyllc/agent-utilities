@@ -172,3 +172,25 @@ test("the CLI uses the requested UTF-8 byte cost for full, minimum and truncated
   assert.ok(report.budget.budgetedTokens <= budget);
   assert.ok(lineCost([...description].slice(0, prefix.length + 1).join("")) > budget);
 });
+
+test("budgets live previews by the visible description length", (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-cleaner-live-length-"));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = "Longer source description that the preview shortens";
+  fs.mkdirSync(path.join(root, "demo"));
+  fs.writeFileSync(path.join(root, "demo", "SKILL.md"), `---\ndescription: ${source}\n---\nBody`);
+  const prompt = parseLiveSkillsPrompt(JSON.stringify([
+    ["<skills_instructions>", "### Skill roots", `- \`r10\` = \`${root}\``, "### Available skills",
+      "- demo [r10]: Short", "</skills_instructions>"].join("\n"),
+  ]));
+  const skills = parseLiveSkills(prompt);
+  assert.equal(skills.length, 1);
+  assert.equal(skills[0]!.promptDescription, "Short");
+  assert.equal(skills[0]!.descChars, [...source].length);
+  // Leave a budget between the minimum lines and the full visible descriptions so truncation happens.
+  const overhead = skillBudget([]).budgetTokens;
+  const budget = skillBudget(skills, overhead);
+  assert.ok(budget.truncatedDescriptionCount > 0);
+  const visible = skillBudget(skills.map(skill => ({ ...skill, description: "Short", descChars: 5 })), overhead);
+  assert.deepEqual(budget, visible);
+});
