@@ -38,7 +38,7 @@
       "name": "native-app-performance",
       "repository": "https://github.com/steipete/agent-scripts.git",
       "path": "skills/native-app-performance",
-      "commit": "dc4f583a2c1a6f3a93e81a972eee89f59aca32f7",
+      "commit": "cbf57c4069235ad4e0a14704f741d02c31c89868",
       "track": "refs/heads/main",
       "license": "MIT"
     },
@@ -54,7 +54,7 @@
       "name": "skill-cleaner",
       "repository": "https://github.com/steipete/agent-scripts.git",
       "path": "skills/skill-cleaner",
-      "commit": "dc4f583a2c1a6f3a93e81a972eee89f59aca32f7",
+      "commit": "cbf57c4069235ad4e0a14704f741d02c31c89868",
       "track": "refs/heads/main",
       "license": "MIT"
     },
