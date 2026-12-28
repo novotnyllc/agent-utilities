@@ -11,4 +11,4 @@
 - Preserve upstream attribution when copying or refreshing skills — see
   [upstream attribution](upstream-attribution.md).
 - Validate both plugin manifests and each skill's YAML frontmatter before
-  committing.
+  committing plugin changes.
