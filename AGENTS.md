@@ -22,15 +22,12 @@ profiling, 1Password, skill auditing. Plugin source lives under
 ## Verify
 
 There is no validation CI. Run the checks for the affected skills locally.
-For repository prose alone, verify changed links, examples and claims, then stop.
+Repository prose alone needs no plugin checks.
 For plugin changes, also parse both manifests as JSON and validate that every
 `plugins/agent-utilities/skills/*/SKILL.md` has YAML frontmatter with a `name`
 matching its directory. Test shared changes against each affected consumer.
 
-Run required checks and the fewest others that prove the change, at the cheapest
-sufficient layer. Choose from the commands below or the skill's own checks.
-Minimize total elapsed time. Reuse valid results and overlap independent checks
-only when faster and safe on the host.
+Choose from the commands below or the skill's own checks.
 
 ```sh
 npx tsx plugins/agent-utilities/skills/skill-cleaner/scripts/skill-cleaner.test.ts
