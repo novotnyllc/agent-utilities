@@ -1,35 +1,41 @@
 # Release coupling
 
-Changes under `plugins/` ship to installed fleets. They couple to a release:
+A plugin change reaches users when their marketplace points to a merged
+commit with the new version. A source merge alone leaves installed copies
+on the earlier release until the catalog changes and users update.
 
-1. Bump the version in both plugin manifests, in lockstep:
-   - `plugins/agent-utilities/.codex-plugin/plugin.json`
-   - `plugins/agent-utilities/.claude-plugin/plugin.json`
-2. Commit and push, then repin the marketplace from a checkout of
-   [`novotnyllc/marketplace`](https://github.com/novotnyllc/marketplace):
+1. For any change under `plugins/`, bump the version in both manifests
+   together. This includes shipped skill instructions.
+   - [Codex](../../plugins/agent-utilities/.codex-plugin/plugin.json)
+   - [Claude Code](../../plugins/agent-utilities/.claude-plugin/plugin.json)
+2. Run the [repository checks](../../AGENTS.md#verify), follow review and
+   merge policy, then verify the merged commit on `origin/main`. Use its
+   full SHA. A squash merge creates a different commit from the PR head.
+3. Check the [marketplace](https://github.com/novotnyllc/marketplace)
+   before publishing. The [repin workflow](../../.github/workflows/repin-marketplace.yml)
+   may be disabled or unable to update a protected branch. Confirm the
+   actual catalog entries even when automation runs.
+4. If the catalog still points to the previous release, start from the
+   latest marketplace `main` on a new branch. Set `SHA` to the verified
+   40-character merge commit and `VERSION` to the new manifest version.
+   Run these commands from the marketplace checkout.
 
    ```sh
-   scripts/repin agent-utilities <40-char-sha> <version>
+   scripts/repin agent-utilities "$SHA" "$VERSION"
+   scripts/repin check
+   scripts/repin selftest
    ```
 
-   That one command updates every catalog file — both marketplace manifests
-   and `.agents/plugins/plugin-versions.json` — and verifies them. Do not
-   hand-edit those files.
-
-Step 2 now runs itself: pushing to `main` with anything under `plugins/**`
-triggers `.github/workflows/repin-marketplace.yml`, which repins to the new
-head sha and the version the manifests declare. Run `scripts/repin-marketplace`
-by hand only when the workflow cannot (no `MARKETPLACE_TOKEN`, Actions down).
-It refuses if the two manifests disagree on the version, if the sha is not on
-`origin/main`, or if the sha would move under a version the marketplace already
-publishes — that last one is a silent no-op, because `claude plugin update`
-compares versions and would report success while installing nothing.
-
-Never treat the installed plugin cache as the source repo for release work.
+   The script updates both catalogs and the Codex version list. Review the
+   diff, follow the marketplace's PR and merge rules, then check all three
+   files on its published branch. Keep pins and versions together. Claude
+   Code uses the version to decide whether there is an update.
+5. [Install from the published marketplace](../../README.md#install) in a
+   clean client profile. Confirm the installed version and test the changed
+   instructions there. Keep the installed cache separate from source edits.
 
 ## Documentation-only exemption
 
-Documentation-only changes (`docs/**`, `README.md`, `UPSTREAM.md`) need no
-version bump, no marketplace repin, and no fleet redeploy/convergence pass —
-commit and push them directly. Only changes under `plugins/` couple to the
-release machinery above.
+Changes confined to `docs/**`, `README.md` or `UPSTREAM.md` follow the same
+review and merge process. They need no plugin version bump, marketplace
+repin or fleet update.
