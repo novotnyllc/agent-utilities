@@ -21,17 +21,22 @@ profiling, 1Password, skill auditing. Plugin source lives under
 
 ## Verify
 
-This repo has no validation CI — the checks below are the gate.
+There is no validation CI. Run the checks for the affected skills locally.
+For repository prose alone, verify changed links, examples and claims, then stop.
+For plugin changes, also parse both manifests as JSON and validate that every
+`plugins/agent-utilities/skills/*/SKILL.md` has YAML frontmatter with a `name`
+matching its directory. Test shared changes against each affected consumer.
+
+Choose the applicable commands below or the skill's own checks. Investigate
+a verification pass reaching five minutes, including retries. Reuse valid
+results and preserve required checks.
 
 ```sh
 npx tsx plugins/agent-utilities/skills/skill-cleaner/scripts/skill-cleaner.test.ts
 plugins/agent-utilities/skills/fleet-chezmoi/scripts/test.sh   # needs chezmoi, jq
-node --test plugins/agent-utilities/skills/{cleanup-codex,oracle}/scripts/*.test.mjs  # Node 24+
+node --test plugins/agent-utilities/skills/cleanup-codex/scripts/*.test.mjs  # Node 24+
+node --test plugins/agent-utilities/skills/oracle/scripts/*.test.mjs         # Node 24+
 ```
-
-Plus: both plugin manifests parse as JSON, and every
-`plugins/agent-utilities/skills/*/SKILL.md` has valid YAML frontmatter whose
-`name` matches its directory.
 
 ## Deeper
 
