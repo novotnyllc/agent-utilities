@@ -27,9 +27,10 @@ For plugin changes, also parse both manifests as JSON and validate that every
 `plugins/agent-utilities/skills/*/SKILL.md` has YAML frontmatter with a `name`
 matching its directory. Test shared changes against each affected consumer.
 
-Choose the applicable commands below or the skill's own checks. Investigate
-a verification pass reaching five minutes, including retries. Reuse valid
-results and preserve required checks.
+Run required checks and the fewest others that prove the change, at the cheapest
+sufficient layer. Choose from the commands below or the skill's own checks.
+Minimize total elapsed time. Reuse valid results and overlap independent checks
+only when faster and safe on the host.
 
 ```sh
 npx tsx plugins/agent-utilities/skills/skill-cleaner/scripts/skill-cleaner.test.ts
