@@ -12,8 +12,8 @@ only when an imported path changes.
 The agent-scripts imports were most recently reviewed against:
 
 - Repository: `https://github.com/steipete/agent-scripts`
-- Commit: `cbf57c4069235ad4e0a14704f741d02c31c89868` (`native-app-performance`, `skill-cleaner`);
-  `browser-use`, `frontend-design`, and `one-password` were reviewed at
+- Commit: `77fc218f56e3bedcbb881d2bab529d34e83a0267` (`browser-use`, `native-app-performance`, `skill-cleaner`);
+  `frontend-design` and `one-password` were reviewed at
   `35c46c647a6448face3dae580e0502816b164e54`; `create-cli` and `instruments-profiling`
   are unchanged since `dc4f583a2c1a6f3a93e81a972eee89f59aca32f7`
 - License: MIT
@@ -96,3 +96,7 @@ refreshing the skill.
   handling across the whole estimate, the `addRoot` helper, and its new CLI test,
   while keeping the local root discovery, compact-row cost adjustment, and
   budget computation.
+
+- `browser-use` (refresh to `77fc218`): upstream changed only `auto-allow.py`, which this repo deliberately does not import (it automatically presses Chrome's "Allow remote debugging?" prompt). Local `SKILL.md` and `mcporter-config.md` are unchanged; the pin moves to the reviewed tip.
+- `native-app-performance` (refresh to `77fc218`): adopted upstream's nonblank checks for `--trace`/`--output`, the profiler `--attach`/`--launch`/`--trace`/`--duration` values, and `--samples`/`--binary`/`--load-address`; the local copy was identical to the previous upstream.
+- `skill-cleaner` (refresh to `77fc218`): adopted upstream's `--help`, rejection of blank option values, and rejection of `--option=value`, while keeping the local root discovery and budget behavior.
