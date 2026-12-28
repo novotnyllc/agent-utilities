@@ -19,10 +19,13 @@ The agent-scripts imports were most recently reviewed against:
 - License: MIT
 
 The thermos family and delivery/orchestration skills live in
-[`railyard`](https://github.com/novotnyllc/railyard). Fleet, transport, and
-UniFi administration live in
-[`roundhouse`](https://github.com/novotnyllc/roundhouse); the optional personal
-chezmoi integration lives here as `fleet-chezmoi`.
+[`railyard`](https://github.com/novotnyllc/railyard) (overview at
+[railyard.express](https://railyard.express/)). Fleet readiness, transport,
+and machine administration live in
+[`roundhouse`](https://github.com/novotnyllc/roundhouse). Managed UniFi Network
+Integration API automation lives here as `unifi-network-api`, and the optional
+personal chezmoi reconciliation skill lives here as `fleet-chezmoi` (local
+mutation works standalone, while remote mutations use Roundhouse sealed plans).
 
 Railyard supplied the `cleanup-codex` implementation and the local Oracle
 adaptations at commit `aa9079f10941526b20627fafebb9a761429cfe76`.
