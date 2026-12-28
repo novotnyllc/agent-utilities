@@ -6,7 +6,7 @@
       "name": "browser-use",
       "repository": "https://github.com/steipete/agent-scripts.git",
       "path": "skills/browser-use",
-      "commit": "35c46c647a6448face3dae580e0502816b164e54",
+      "commit": "77fc218f56e3bedcbb881d2bab529d34e83a0267",
       "track": "refs/heads/main",
       "license": "MIT"
     },
@@ -38,7 +38,7 @@
       "name": "native-app-performance",
       "repository": "https://github.com/steipete/agent-scripts.git",
       "path": "skills/native-app-performance",
-      "commit": "cbf57c4069235ad4e0a14704f741d02c31c89868",
+      "commit": "77fc218f56e3bedcbb881d2bab529d34e83a0267",
       "track": "refs/heads/main",
       "license": "MIT"
     },
@@ -54,7 +54,7 @@
       "name": "skill-cleaner",
       "repository": "https://github.com/steipete/agent-scripts.git",
       "path": "skills/skill-cleaner",
-      "commit": "cbf57c4069235ad4e0a14704f741d02c31c89868",
+      "commit": "77fc218f56e3bedcbb881d2bab529d34e83a0267",
       "track": "refs/heads/main",
       "license": "MIT"
     },

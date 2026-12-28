@@ -1,6 +1,6 @@
 {
   "name": "agent-utilities",
-  "version": "0.24.4",
+  "version": "0.24.5",
   "description": "Use individual skills to audit installed skills, automate a browser, design a CLI or frontend, profile apps, work with 1Password, compare chezmoi state, manage UniFi, or diagnose OneDrive and Codex issues. Includes Fusion CAD, printed mesh, clean-room rebuilds and Oracle consultations.",
   "author": {
     "name": "Claire Novotny LLC",
