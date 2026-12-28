@@ -15,8 +15,8 @@ dispatch.
 Two shipped skills offer optional [`roundhouse`](https://github.com/novotnyllc/roundhouse)
 integration.
 
-- `fleet-chezmoi` probes hosts with `chezmoi`, `git`, `jq`, and SSH and
-  can update the local machine on its own. Remote mutations use
+- Use `fleet-chezmoi probe --no-fetch HOST` for standalone SSH checks to
+  avoid changing Git refs. Both local and remote pull and apply steps use
   sealed Roundhouse plans.
 - `fusion-parametric-design` works directly over an existing Fusion MCP
   connection and delegates to `roundhouse:mcp-shim` only for shim registration.

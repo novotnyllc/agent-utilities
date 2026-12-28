@@ -24,8 +24,8 @@ The thermos family and delivery/orchestration skills live in
 and machine administration live in
 [`roundhouse`](https://github.com/novotnyllc/roundhouse). Managed UniFi Network
 Integration API automation lives here as `unifi-network-api`, and the optional
-personal chezmoi reconciliation skill lives here as `fleet-chezmoi` (local
-mutation works standalone, while remote mutations use Roundhouse sealed plans).
+chezmoi integration lives here as `fleet-chezmoi`. Its scripted pull and
+apply steps use Roundhouse on local and remote hosts.
 
 Railyard supplied the `cleanup-codex` implementation and the local Oracle
 adaptations at commit `aa9079f10941526b20627fafebb9a761429cfe76`.

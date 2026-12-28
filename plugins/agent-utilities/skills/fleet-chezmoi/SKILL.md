@@ -7,9 +7,9 @@ description: Inspect, compare, and deliberately reconcile chezmoi source and liv
 
 Set `SKILL_DIR` to the absolute directory containing this `SKILL.md` and
 `FC="$SKILL_DIR/scripts/fleet-chezmoi"`; the shell working directory is not
-the skill directory. Probing needs `chezmoi`, `git`, `jq`, and SSH. Mutating
-another host needs the Roundhouse CLI (`ROUNDHOUSE_CLI`, default
-`roundhouse`); without it, mutate only the local host.
+the skill directory. Probing needs `chezmoi`, `git`, `jq`, and SSH. The scripted
+pull and apply steps require the Roundhouse CLI (`ROUNDHOUSE_CLI`, default
+`roundhouse`) even for local targets. Without it, never change a remote host.
 
 ## Invariants
 
@@ -34,11 +34,16 @@ No host is special: a change can start on any machine. The probe records, for
 every live-edited file, when it changed and what upstream last did to its
 source, and the classifier works out per file where each change came from.
 
-1. `"$FC" probe HOST...` — probe every host you sync, in one call: one
-   read-only batch per host, in parallel, in the environment its executor uses
-   (the login shell for SSH hosts, the controller's own environment for a local
-   host). Add `--plugins` to compare Claude/Codex plugin registration and
-   versions across the fleet; `--require TOOL` for tools run scripts need.
+1. `"$FC" probe --no-fetch HOST...` — use this for standalone SSH checks
+   and whenever remote-tracking refs must stay unchanged. The probe compares
+   hosts in parallel and saves a local report. Upstream evidence can be stale.
+   Without the flag, the probe can run `git fetch` before confirming identity.
+   It does not seal that fetch. Omit the flag only where a fetch is authorized
+   and the identity and change rules above are satisfied, such as a verified
+   local checkout during an approved sync. For a remote refresh, use the
+   approved update path separately, then repeat the no-fetch check.
+   Add `--plugins` to compare Claude/Codex plugin registration and versions
+   or `--require TOOL` to check prerequisites.
 2. Act on each host's class, in this order:
    - `capture`: this host is where a change was made (its edit is the newest,
      newer than upstream, and every host that has it agrees). Run

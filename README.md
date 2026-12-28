@@ -26,7 +26,7 @@ If your agent already handles the task, skip the extra plugin.
 | [`clean-room-rebuild`](plugins/agent-utilities/skills/clean-room-rebuild/SKILL.md) | Rebuild a feature from a shipped app via a behaviour-only spec and mutation-tested checks. |
 | [`cleanup-codex`](plugins/agent-utilities/skills/cleanup-codex/SKILL.md) | Diagnose macOS Codex descriptor pressure, refresh stale MCP tools after a turn, and recover a stuck app-server or leftover processes. |
 | [`create-cli`](plugins/agent-utilities/skills/create-cli/SKILL.md) | Design predictable command-line arguments, help, output, and errors. |
-| [`fleet-chezmoi`](plugins/agent-utilities/skills/fleet-chezmoi/SKILL.md) | Probe chezmoi drift across hosts in one read-only batch, apply straightforward updates, and reconcile only the paths that conflict. |
+| [`fleet-chezmoi`](plugins/agent-utilities/skills/fleet-chezmoi/SKILL.md) | Compare chezmoi state across hosts, find conflicts and plan which files to update. |
 | [`frontend-design`](plugins/agent-utilities/skills/frontend-design/SKILL.md) | Build distinctive, production-grade web interfaces. |
 | [`fusion-parametric-design`](plugins/agent-utilities/skills/fusion-parametric-design/SKILL.md) | Design real parametric CAD in Autodesk Fusion over MCP. |
 | [`instruments-profiling`](plugins/agent-utilities/skills/instruments-profiling/SKILL.md) | Profile macOS and iOS software with Instruments and `xctrace`. |
@@ -39,13 +39,18 @@ If your agent already handles the task, skip the extra plugin.
 | [`unifi-network-api`](plugins/agent-utilities/skills/unifi-network-api/SKILL.md) | Inspect and change managed UniFi Network settings through the official Integration API. |
 
 Two skills use Roundhouse for optional steps.
-`fleet-chezmoi` probes hosts with `chezmoi`, `git`, `jq`, and SSH, and
-can update the local machine on its own. Changes on remote hosts require
-sealed Roundhouse plans. `fusion-parametric-design` operates
-directly over an existing Fusion MCP connection and delegates to
-`roundhouse:mcp-shim` only when you need to register the shim.
-`clean-room-rebuild` runs as plain sessions and sets `railyard.off` in both
-rooms’ local Git configuration.
+
+- For a standalone SSH check with `fleet-chezmoi`, pass `probe --no-fetch HOST`
+  to the [bundled script](plugins/agent-utilities/skills/fleet-chezmoi/scripts/fleet-chezmoi).
+  Replace `HOST` with your SSH alias. This saves a report using the last
+  fetched refs, which may be stale. Without `--no-fetch`, Git can update
+  remote-tracking refs on the target before identity verification. Scripted
+  pull and apply require sealed Roundhouse plans even for a local target.
+- `fusion-parametric-design` uses an existing Fusion MCP connection directly.
+  It calls `roundhouse:mcp-shim` only to register a shim.
+
+`clean-room-rebuild` uses plain sessions. It sets `railyard.off` in each
+room’s local Git configuration.
 
 ## Quick example
 
@@ -60,9 +65,11 @@ node --experimental-strip-types plugins/agent-utilities/skills/skill-cleaner/scr
   --no-logs
 ```
 
-At this release, the report shows 15 skills discovered, selected, and
-considered with `log_files_scanned: 0`. Token budgets, percentages, and the
-model line vary with your local config and flags.
+This estimates the checkout using Codex rules. With a clean configuration,
+this release reports 15 skills discovered, selected and considered, and
+`log_files_scanned: 0`. Disabled skills can lower the selected count.
+To request a live Codex inventory, keep `--no-logs` and drop both root
+flags and the path. Check `inventory_source` for a filesystem fallback.
 `Skill Budget` flags pressure or omissions, `Description Candidates` identifies
 long descriptions to tighten, `Duplicates` surfaces overlapping skills, and
 `Unused Candidates` is only meaningful when you omit `--no-logs`.
@@ -128,8 +135,9 @@ claude plugin list
 Look for `agent-utilities` in the enabled plugins, then open a fresh session.
 
 Some skills have narrower requirements. `one-password` needs `op` and `tmux`,
-`fleet-chezmoi` needs `chezmoi`, `git`, `jq`, and SSH (plus `roundhouse` for
-remote mutations), and the profiling skills require macOS or iOS tooling.
+`fleet-chezmoi` probes need `chezmoi`, `git`, `jq` and SSH, and the profiling
+skills require macOS or iOS tooling. See the [skill list](#skills) for the
+Roundhouse steps.
 
 ## Plugin metadata
 
